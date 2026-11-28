@@ -31,7 +31,7 @@ R code and compiled code are measured differently.
   function counts the expressions it evaluates, and adds a hook to the
   base package loader. The hook makes every R process that loads base,
   including the many R processes that the tests start, count the code it
-  runs and write its counts to the directory in the `COVERAGE_DIR`
+  runs and write its counts to the directory in the `COVR_TRACE_DIR`
   environment variable when it exits.
   [`base_r_code_coverage()`](https://covr.r-lib.org/dev/reference/base_r_code_coverage.md)
   then combines all the traces.
@@ -121,7 +121,7 @@ find $BUILD -name '*.gcda' -delete
 
 ### 4. Run the checks
 
-Set `COVERAGE_DIR` to the trace directory for all the processes the
+Set `COVR_TRACE_DIR` to the trace directory for all the processes the
 tests start. Use `make -k` so that one failing test does not stop the
 others, and do not fail the job on test failures, because the coverage
 is still useful. Setting `TEST_MC_CORES` runs some of the tests in
@@ -129,7 +129,7 @@ parallel.
 
 ``` sh
 mkdir -p $TRACES && cd $BUILD
-COVERAGE_DIR=$TRACES xvfb-run -a make -k check-all || true
+COVR_TRACE_DIR=$TRACES xvfb-run -a make -k check-all || true
 ```
 
 ### 5. Collect and report

@@ -78,7 +78,8 @@ vignette and example code.</p>
 
 
 <dl><dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
-<dd><p>file path to the package, or to an installed package.</p></dd>
+<dd><p>file path to the package, or to an installed package. Several
+paths measure the coverage of several packages together (see below).</p></dd>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
@@ -95,8 +96,9 @@ are used for each type of coverage.</p></dd>
 
 <dt id="arg-relative-path">relative_path<a class="anchor" aria-label="anchor" href="#arg-relative-path"></a></dt>
 <dd><p>whether to output the paths as relative or absolute
-paths. If a string, it is interpreted as a root path and all paths will be
-relative to that root.</p></dd>
+paths, relative to the package root, or for several packages, to the
+directory that contains all of them. If a string, it is interpreted as a
+root path and all paths will be relative to that root.</p></dd>
 
 
 <dt id="arg-quiet">quiet<a class="anchor" aria-label="anchor" href="#arg-quiet"></a></dt>
@@ -205,6 +207,19 @@ use a patched <code>parallel:::mcexit</code>. This is done automatically if the
 package depends on <span class="pkg">parallel</span>, but can also be explicitly set using the
 global option <code>covr.fix_parallel_mcexit</code> or the environment variable
 <code>COVR_FIX_PARALLEL_MCEXIT</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="several-packages">Several packages<a class="anchor" aria-label="anchor" href="#several-packages"></a></h2>
+
+
+<p>With several <code>path</code>s, e.g. the packages of a monorepo, all the packages are
+installed and instrumented in the same library, the tests (and other
+<code>type</code>s) of each are run in turn, and <code>code</code> is run once with all of them
+attached. The coverage of each package includes the code that the tests of
+the others run, e.g. of a package that they import. File names are
+relative to the directory that contains all the packages, e.g.
+<code>pkgA/R/utils.R</code>. To run the code some other way, e.g. with a test runner
+or build system, see <code><a href="instrument_packages.html">instrument_packages()</a></code>.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

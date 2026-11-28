@@ -108,9 +108,9 @@ the lazy-load databases of the base packages so that every function
 counts the expressions it evaluates, and adds a hook to the base package
 loader. The hook makes every R process that loads base, including the
 many R processes that the tests start, count the code it runs and write
-its counts to the directory in the <code>COVERAGE_DIR</code> environment
-variable when it exits. <code><a href="../reference/base_r_code_coverage.html">base_r_code_coverage()</a></code> then
-combines all the traces.</li>
+its counts to the directory in the <code>COVR_TRACE_DIR</code>
+environment variable when it exits. <code><a href="../reference/base_r_code_coverage.html">base_r_code_coverage()</a></code>
+then combines all the traces.</li>
 <li>
 <strong>C, C++ and Fortran code.</strong> R is compiled with gcov
 instrumentation (<code>--coverage</code>), so the programs write
@@ -189,13 +189,13 @@ instrumenting do not count.</p>
 <div class="section level3">
 <h3 id="run-the-checks">4. Run the checks<a class="anchor" aria-label="anchor" href="#run-the-checks"></a>
 </h3>
-<p>Set <code>COVERAGE_DIR</code> to the trace directory for all the
+<p>Set <code>COVR_TRACE_DIR</code> to the trace directory for all the
 processes the tests start. Use <code>make -k</code> so that one failing
 test does not stop the others, and do not fail the job on test failures,
 because the coverage is still useful. Setting <code>TEST_MC_CORES</code>
 runs some of the tests in parallel.</p>
 <div class="sourceCode" id="cb6"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a><span class="fu">mkdir</span> <span class="at">-p</span> <span class="va">$TRACES</span> <span class="kw">&amp;&amp;</span> <span class="bu">cd</span> <span class="va">$BUILD</span></span>
-<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a><span class="va">COVERAGE_DIR</span><span class="op">=</span><span class="va">$TRACES</span> <span class="ex">xvfb-run</span> <span class="at">-a</span> make <span class="at">-k</span> check-all <span class="kw">||</span> <span class="fu">true</span></span></code></pre></div>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a><span class="va">COVR_TRACE_DIR</span><span class="op">=</span><span class="va">$TRACES</span> <span class="ex">xvfb-run</span> <span class="at">-a</span> make <span class="at">-k</span> check-all <span class="kw">||</span> <span class="fu">true</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="collect-and-report">5. Collect and report<a class="anchor" aria-label="anchor" href="#collect-and-report"></a>

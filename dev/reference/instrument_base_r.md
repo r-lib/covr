@@ -3,7 +3,7 @@
 Instruments the installed base packages (base, stats, utils, ...) of the
 running R, so that the R processes it starts save the counts of the code
 they run, in `trace_dir` or in the directory of the environment variable
-`COVERAGE_DIR`. The counts are collected by
+`COVR_TRACE_DIR`. The counts are collected by
 [`base_r_code_coverage()`](https://covr.r-lib.org/dev/reference/base_r_code_coverage.md).
 This changes the library of the running R: undo it with
 [`uninstrument_base_r()`](https://covr.r-lib.org/dev/reference/uninstrument_base_r.md).
@@ -37,7 +37,7 @@ instrument_base_r(
 - trace_dir:
 
   The directory the counts are saved in, if the environment variable
-  `COVERAGE_DIR` is not set when a process of R exits.
+  `COVR_TRACE_DIR` is not set when a process of R exits.
 
 - packages:
 
@@ -117,7 +117,7 @@ the documentation.
     instrument_base_r("R-devel", lib = "build/library", trace_dir = "traces")
 
     # Then run the checks, saving the counts in `traces`:
-    #   COVERAGE_DIR=traces make check
+    #   COVR_TRACE_DIR=traces make check
 
     cov <- base_r_code_coverage("traces", "R-devel")
     report(cov)
