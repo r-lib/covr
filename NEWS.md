@@ -1,5 +1,15 @@
 # covr (development version)
 
+* Code that pipes into a `_` placeholder no longer stops a package from being
+  instrumented on R >= 4.3 when the pipe has a conditional in it, e.g.
+  `lapply(x, function(i) if (i) 1 else 2) |> _[[1]]`, which left the whole
+  package with zero coverage. `switch()` branches are no longer attributed to
+  the wrong lines when the pipe uses a named placeholder, e.g.
+  `x |> switch(EXPR = _, a = 1, b = 2)` (@chenyangsu, #795).
+
+* Conditionals nested in subsets and extractions, e.g. `x[if (i) 1 else 2]` or
+  `(if (i) a else b)$c`, now get their own counters.
+
 * `instrument_base_r()` byte-compiles the S4, R6 and other methods it
   instruments, and no longer leaves state that made the next
   `file_coverage()` or `code_coverage()` in the session warn that coverage was
