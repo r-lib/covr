@@ -1,8 +1,229 @@
 # Changelog
 
-## covr 4.0.0
+## covr 4.1.0
 
-CRAN release: 2026-11-16
+covr can now measure the coverage of several packages together (e.g. the
+packages of a monorepo), of installed packages whose code is run by
+something other than covr (e.g. a build system), and of base R itself.
+This release also fixes the test failure and the NOTE in CRAN’s checks
+of covr 4.0.0.
+
+### Breaking changes
+
+- The environment variable that overrides where instrumented packages
+  save their trace files is now `COVR_TRACE_DIR`; `COVERAGE_DIR` is no
+  longer read, as it collides with the variable Bazel sets for
+  `bazel coverage`
+  ([@MichaelChirico](https://github.com/MichaelChirico),
+  [\#790](https://github.com/r-lib/covr/issues/790)).
+
+- Conditionals nested in subsets and extractions,
+  e.g. `x[if (i) 1 else 2]` or `(if (i) a else b)$c`, now get their own
+  counters.
+
+### New features
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  measures several packages together when `path` has several paths,
+  e.g. the packages of a monorepo. They are installed and instrumented
+  in the same library, the tests of each are run, and file names are
+  relative to the directory that contains them, e.g. `pkgA/R/utils.R`
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- New
+  [`instrument_packages()`](https://covr.r-lib.org/reference/instrument_packages.md),
+  [`uninstrument_packages()`](https://covr.r-lib.org/reference/instrument_packages.md),
+  [`local_instrumented_packages()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  and
+  [`trace_coverage()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  measure the coverage of installed packages whose code is run by
+  something other than covr, e.g. a test runner or build system. Every R
+  process that loads an instrumented package saves its counts in
+  `COVR_TRACE_DIR` (or `trace_dir`), and
+  [`trace_coverage()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  reads them into one coverage object for all the packages, including
+  those that no process loaded. Packages can be instrumented once with
+  `trace_dir = NULL` and measured whenever `COVR_TRACE_DIR` is set, the
+  traces of several directories (e.g. CI shards) can be read together,
+  and `paths` maps the files to their source
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- New
+  [`instrument_base_r()`](https://covr.r-lib.org/reference/instrument_base_r.md),
+  [`uninstrument_base_r()`](https://covr.r-lib.org/reference/uninstrument_base_r.md),
+  [`base_r_code_coverage()`](https://covr.r-lib.org/reference/base_r_code_coverage.md)
+  and
+  [`base_r_compiled_coverage()`](https://covr.r-lib.org/reference/base_r_compiled_coverage.md)
+  measure the coverage of base R itself, both its R code and its C and
+  Fortran code, e.g. while running `make check` on a build of R from
+  source ([\#782](https://github.com/r-lib/covr/issues/782)).
+  [`base_r_exclusions()`](https://covr.r-lib.org/reference/base_r_exclusions.md)
+  lists the functions that are not instrumented by default, as R’s own
+  checks inspect their code.
+
+### Bug fixes and minor improvements
+
+- Code that pipes into a `_` placeholder no longer stops a package from
+  being instrumented on R \>= 4.3 when the pipe has a conditional in it,
+  e.g. `lapply(x, function(i) if (i) 1 else 2) |> _[[1]]`, which left
+  the whole package with zero coverage.
+  [`switch()`](https://rdrr.io/r/base/switch.html) branches are no
+  longer attributed to the wrong lines when the pipe uses a named
+  placeholder, e.g. `x |> switch(EXPR = _, a = 1, b = 2)`
+  ([@chenyangsu](https://github.com/chenyangsu),
+  [\#795](https://github.com/r-lib/covr/issues/795)).
+
+- [`instrument_base_r()`](https://covr.r-lib.org/reference/instrument_base_r.md)
+  byte-compiles the S4, R6 and other methods it instruments, and no
+  longer leaves state that made the next
+  [`file_coverage()`](https://covr.r-lib.org/reference/file_coverage.md)
+  or
+  [`code_coverage()`](https://covr.r-lib.org/reference/code_coverage.md)
+  in the session warn that coverage was already being measured
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  counts the code of a package that is unloaded and loaded again
+  correctly: the counts from before it was loaded again were lost, and
+  those from after were counted twice or more
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- A relative `COVR_TRACE_DIR` is relative to the working directory when
+  the instrumented package loads, so its trace isn’t lost if the process
+  changes directory before it exits
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- [`with_coverage()`](https://covr.r-lib.org/reference/with_coverage.md),
+  [`file_coverage()`](https://covr.r-lib.org/reference/file_coverage.md),
+  [`function_coverage()`](https://covr.r-lib.org/reference/function_coverage.md)
+  and the functions that call them now warn (with class
+  `covr_nested_coverage`) when one is called inside another, as the
+  enclosing call’s coverage is incomplete.
+
+- [`with_coverage()`](https://covr.r-lib.org/reference/with_coverage.md),
+  [`file_coverage()`](https://covr.r-lib.org/reference/file_coverage.md)
+  and the functions that use them no longer keep the traced environment
+  and copies of its functions in memory after they return
+  ([@MichaelChirico](https://github.com/MichaelChirico),
+  [\#789](https://github.com/r-lib/covr/issues/789)).
+
+- [`lcov()`](https://covr.r-lib.org/reference/lcov.md) writes the `FN`
+  record of each function on its first line that has a `DA` record, so
+  `genhtml` from lcov \>= 2.1 no longer fails with “unexpected category
+  UNK” when a function’s first expression is on a line without one,
+  e.g. a doc string ([\#791](https://github.com/r-lib/covr/issues/791)).
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  now works when the package’s tests measure the coverage of a package
+  that imports it, e.g. with
+  [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md).
+  It failed with “Can’t read coverage trace file”, as an R process that
+  loaded both instrumented packages saved the counts of the last one for
+  both of them. Each instrumented package loaded in a process now has
+  its own counts, so the counts of the package from the processes of the
+  inner run are kept too. Likewise,
+  [`file_coverage()`](https://covr.r-lib.org/reference/file_coverage.md),
+  [`code_coverage()`](https://covr.r-lib.org/reference/code_coverage.md),
+  [`function_coverage()`](https://covr.r-lib.org/reference/function_coverage.md),
+  [`with_coverage()`](https://covr.r-lib.org/reference/with_coverage.md)
+  and
+  [`environment_coverage()`](https://covr.r-lib.org/reference/environment_coverage.md)
+  no longer reset the coverage of a package whose tests call them
+  ([\#786](https://github.com/r-lib/covr/issues/786)).
+
+- covr no longer calls the non-API C entry points `PRVALUE` and
+  `Rf_findVarInFrame3` on R \< 4.6, which `R CMD check` reported. R \<
+  4.6 has no API to tell an unevaluated promise from an evaluated one,
+  so on those versions an instrumented package reads all of its
+  lazy-loaded objects when it is loaded, and with
+  `covr.full_traversal = TRUE`, functions only reachable through
+  evaluated promises, e.g. arguments of function factories, aren’t
+  traced.
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  no longer fails when pkgbuild, which is only suggested, isn’t
+  installed ([\#780](https://github.com/r-lib/covr/issues/780)).
+
+- Instrumented functions with a braceless `if` branch before an `else`,
+  e.g. `x <- if (cond) a else b`, now give the same results when they
+  are deparsed and parsed again. Previously the `else` attached to
+  covr’s counter ([\#776](https://github.com/r-lib/covr/issues/776)).
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  is no longer very slow for packages whose namespace has functions with
+  source references to another package, e.g. the `clone()` method of R6
+  classes when R6 was installed with `--with-keep.source`, or functions
+  created by
+  [`memoise::memoise()`](https://memoise.r-lib.org/reference/memoise.html).
+  covr reparsed the whole package for each conditional in such packages
+  ([\#768](https://github.com/r-lib/covr/issues/768)).
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  now works when `install_path` (which defaults to a directory in
+  [`tempdir()`](https://rdrr.io/r/base/tempfile.html)) contains a space.
+  The vignettes and `code` are now run with `R --file=` rather than
+  `R CMD BATCH`, which can’t run a script with a space in its path
+  ([\#770](https://github.com/r-lib/covr/issues/770)).
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  now works with more characters in the paths of the package,
+  `install_path` and [`tempdir()`](https://rdrr.io/r/base/tempfile.html)
+  ([\#774](https://github.com/r-lib/covr/issues/774)):
+
+  - Quotes and backslashes, e.g. a
+    [`tempdir()`](https://rdrr.io/r/base/tempfile.html) under a user
+    named `O'Brien`, in the code it writes to run the vignettes and to
+    load the package.
+  - `%`, e.g. `%PATH%`, on Windows, where `R.exe` expanded environment
+    variables in its arguments. R code is now run with `Rterm.exe`, and
+    `%` is escaped for `R CMD INSTALL`.
+  - `=` on Windows and `*`, `?` and `[` on Unix in the path of the
+    scripts run for the vignettes and `code`, now run with `--file=`
+    rather than `-f`.
+  - `'`, `"` and `%` in `install_path` when running examples, which R
+    removed or expanded in `R_LIBS_USER`.
+  - A relative `install_path` on Unix, for which the tests silently
+    didn’t run.
+
+- [`package_coverage()`](https://covr.r-lib.org/reference/package_coverage.md)
+  now errors clearly when `install_path` contains a character R can’t
+  have in the path of a library (`[`, the path separator, or `\` on
+  Unix), and on Unix when the path of the package or its R files
+  contains `"` or `\`, for which `R CMD INSTALL` records wrong file
+  names, rather than failing later or reporting no coverage
+  ([\#774](https://github.com/r-lib/covr/issues/774)).
+
+- covr no longer deletes files or directories whose names match the
+  paths it cleans up as a glob, e.g. a `lib1` next to an `install_path`
+  of `lib[1]`, and now cleans up those paths themselves
+  ([\#774](https://github.com/r-lib/covr/issues/774)).
+
+- [`report()`](https://covr.r-lib.org/reference/report.md) and
+  [`file_report()`](https://covr.r-lib.org/reference/file_report.md) no
+  longer run shell commands contained in the path of the report when
+  opening it with
+  [`browseURL()`](https://rdrr.io/r/utils/browseURL.html) on Unix
+  ([\#774](https://github.com/r-lib/covr/issues/774)).
+
+- [`lcov()`](https://covr.r-lib.org/reference/lcov.md) now writes
+  non-ASCII file names in UTF-8, and
+  [`to_cobertura()`](https://covr.r-lib.org/reference/covr-deprecated.md)
+  no longer fails for them, when the native encoding isn’t UTF-8,
+  e.g. with R 4.1 on Windows
+  ([\#774](https://github.com/r-lib/covr/issues/774)).
+
+- Rust coverage now works when the paths of the profiles contain a
+  comma, or the paths of the libraries it links contain `$` or `#`, and
+  warns rather than silently losing the coverage when the profiles’
+  directory contains `%`
+  ([\#774](https://github.com/r-lib/covr/issues/774)).
+
+- With `covr.record_tests = TRUE`, tests run from a directory inside the
+  first library, such as `<pkg>.Rcheck/tests` when `R CMD check` is run
+  with `_R_CHECK_SUGGESTS_ONLY_=false`, are now recorded separately
+  rather than all as the call that started coverage. On Windows, the
+  calls recorded for tests now start at the test rather than at the top
+  of the call stack, as on other platforms.
 
 This is a major release. It changes how coverage is counted in several
 places, which can lower the coverage covr reports for the same tests;

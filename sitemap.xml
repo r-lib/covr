@@ -5,6 +5,7 @@
 <url><loc>https://covr.r-lib.org/LICENSE-text.html</loc></url>
 <url><loc>https://covr.r-lib.org/LICENSE.html</loc></url>
 <url><loc>https://covr.r-lib.org/SECURITY.html</loc></url>
+<url><loc>https://covr.r-lib.org/articles/base-r.html</loc></url>
 <url><loc>https://covr.r-lib.org/articles/how_it_works.html</loc></url>
 <url><loc>https://covr.r-lib.org/articles/index.html</loc></url>
 <url><loc>https://covr.r-lib.org/articles/shiny.html</loc></url>
@@ -14,6 +15,9 @@
 <url><loc>https://covr.r-lib.org/reference/annotate_coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/as.data.frame.coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/badge.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/base_r_code_coverage.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/base_r_compiled_coverage.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/base_r_exclusions.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/c.coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/cobertura.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/code_coverage.html</loc></url>
@@ -37,6 +41,8 @@
 <url><loc>https://covr.r-lib.org/reference/gitlab.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/in_covr.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/index.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/instrument_base_r.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/instrument_packages.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/lcov.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/package_coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/percent_coverage.html</loc></url>
@@ -47,6 +53,7 @@
 <url><loc>https://covr.r-lib.org/reference/sonarqube.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/tally_coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/tally_tests.html</loc></url>
+<url><loc>https://covr.r-lib.org/reference/uninstrument_base_r.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/value.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/with_coverage.html</loc></url>
 <url><loc>https://covr.r-lib.org/reference/zero_coverage.html</loc></url>

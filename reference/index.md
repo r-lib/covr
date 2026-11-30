@@ -26,6 +26,33 @@ Run code or tests and record which expressions were evaluated.
 - [`in_covr()`](https://covr.r-lib.org/reference/in_covr.md) : Determine
   if code is being run in covr
 
+## Measure instrumented packages
+
+Instrument installed packages, run their code any way you like, then
+read the coverage of all of them.
+
+- [`instrument_packages()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  [`uninstrument_packages()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  [`local_instrumented_packages()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  [`trace_coverage()`](https://covr.r-lib.org/reference/instrument_packages.md)
+  : Measure the coverage of installed packages, however their code is
+  run
+
+## Coverage of R itself
+
+Measure the code of base R, e.g. while running its own checks.
+
+- [`instrument_base_r()`](https://covr.r-lib.org/reference/instrument_base_r.md)
+  : Instrument the R code of the base packages of R
+- [`uninstrument_base_r()`](https://covr.r-lib.org/reference/uninstrument_base_r.md)
+  : Restore the base packages that were instrumented
+- [`base_r_code_coverage()`](https://covr.r-lib.org/reference/base_r_code_coverage.md)
+  : Coverage of the R code of base R
+- [`base_r_compiled_coverage()`](https://covr.r-lib.org/reference/base_r_compiled_coverage.md)
+  : Coverage of the compiled code of R
+- [`base_r_exclusions()`](https://covr.r-lib.org/reference/base_r_exclusions.md)
+  : The functions that are not instrumented by default
+
 ## Inspect and combine results
 
 - [`coverage`](https://covr.r-lib.org/reference/coverage.md) : Coverage

@@ -24,7 +24,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">covr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,7 @@
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles">
 <li><a class="dropdown-item" href="../articles/how_it_works.html">How does covr work anyway?</a></li>
     <li><a class="dropdown-item" href="../articles/shiny.html">Coverage of Shiny apps</a></li>
+    <li><a class="dropdown-item" href="../articles/base-r.html">Coverage of R itself</a></li>
   </ul>
 </li>
 <li class="nav-item dropdown">
@@ -71,9 +72,9 @@
       <img src="../logo.png" class="logo" alt=""><h1>How does covr work anyway?</h1>
                         <h4 data-toc-skip class="author">Jim Hester</h4>
             
-            <h4 data-toc-skip class="date">2026-11-16</h4>
+            <h4 data-toc-skip class="date">2026-11-30</h4>
       
-      <small class="dont-index">Source: <a href="https://github.com/r-lib/covr/blob/site-4.0.0/vignettes/how_it_works.Rmd" class="external-link"><code>vignettes/how_it_works.Rmd</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/r-lib/covr/blob/main/vignettes/how_it_works.Rmd" class="external-link"><code>vignettes/how_it_works.Rmd</code></a></small>
       <div class="d-none name"><code>how_it_works.Rmd</code></div>
     </div>
 
@@ -346,6 +347,41 @@ package, which it removes once its coverage is saved;
 <strong>covr</strong> warns about any markers left over.</p>
 </div>
 <div class="section level3">
+<h3 id="several-packages">Several packages<a class="anchor" aria-label="anchor" href="#several-packages"></a>
+</h3>
+<p>A process can load more than one instrumented package, e.g. a package
+and one that imports it. Each package keeps its own counters, whose keys
+start with the package’s name, so files with the same name in different
+packages don’t collide, and each saves its own trace.
+<code><a href="../reference/package_coverage.html">package_coverage()</a></code> uses this to measure several packages at
+once, e.g. those of a monorepo:
+<code>package_coverage(c("pkgA", "pkgB"))</code> installs and
+instruments all of them in the same library, runs the tests of each, and
+gives the file names relative to the directory that contains them,
+e.g. <code>pkgA/R/utils.R</code>.</p>
+<p>The same steps are available on their own, for code that is run by
+something other than <strong>covr</strong>, e.g. a test runner or build
+system:</p>
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="co"># With pkgA and pkgB installed in `lib` with `R CMD INSTALL --with-keep.source`</span></span>
+<span><span class="fu"><a href="../reference/instrument_packages.html">instrument_packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pkgA"</span>, <span class="st">"pkgB"</span><span class="op">)</span>, lib <span class="op">=</span> <span class="st">"lib"</span>, trace_dir <span class="op">=</span> <span class="st">"traces"</span><span class="op">)</span></span>
+<span></span>
+<span><span class="co"># Run anything that loads the packages from `lib`. Processes save their counts</span></span>
+<span><span class="co"># in the directory in `COVR_TRACE_DIR`, or in `trace_dir` if it isn't set.</span></span>
+<span></span>
+<span><span class="va">cov</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/instrument_packages.html">trace_coverage</a></span><span class="op">(</span><span class="st">"traces"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/lcov.html">lcov</a></span><span class="op">(</span><span class="va">cov</span>, <span class="st">"lcov.info"</span><span class="op">)</span></span>
+<span><span class="fu"><a href="../reference/instrument_packages.html">uninstrument_packages</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"pkgA"</span>, <span class="st">"pkgB"</span><span class="op">)</span>, lib <span class="op">=</span> <span class="st">"lib"</span><span class="op">)</span></span></code></pre></div>
+<p><code><a href="../reference/instrument_packages.html">local_instrumented_packages()</a></code> instruments packages until
+the function that calls it returns. A trace directory holds everything
+<code><a href="../reference/instrument_packages.html">trace_coverage()</a></code> needs, so it can be read after the
+packages are restored, or in another job, and several of them can be
+read together, e.g. one for each shard of a CI run. With
+<code>trace_dir = NULL</code>, packages only save their counts when
+<code>COVR_TRACE_DIR</code> is set, so a build can instrument them once
+and measure their coverage when it runs their tests.</p>
+</div>
+<div class="section level3">
 <h3 id="packages-loaded-with-load_all">Packages loaded with <code>load_all()</code><a class="anchor" aria-label="anchor" href="#packages-loaded-with-load_all"></a>
 </h3>
 <p><code><a href="../reference/package_coverage.html">package_coverage()</a></code> isn’t the only way to measure
@@ -406,14 +442,13 @@ colon-delimited information from the source references (the file, line
 and columns the traced call is from). The value is the number of times
 that given expression was called and the source ref of the original
 call.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># an object to analyze</span></span>
 <span><span class="va">f1</span> <span class="op">&lt;-</span> <span class="kw">function</span><span class="op">(</span><span class="va">x</span><span class="op">)</span> <span class="op">{</span> <span class="va">x</span> <span class="op">+</span> <span class="fl">1</span> <span class="op">}</span></span>
 <span><span class="co"># get results with no unit tests</span></span>
 <span><span class="va">c1</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/function_coverage.html">function_coverage</a></span><span class="op">(</span>fun <span class="op">=</span> <span class="va">f1</span>, code <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span>
-<span><span class="va">c1</span></span></code></pre></div>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
-<code class="sourceCode R"><span><span class="co"># get results with unit tests</span></span>
+<span><span class="va">c1</span></span>
+<span><span class="co"># get results with unit tests</span></span>
 <span><span class="va">c2</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/function_coverage.html">function_coverage</a></span><span class="op">(</span>fun <span class="op">=</span> <span class="va">f1</span>, code <span class="op">=</span> <span class="fu">f1</span><span class="op">(</span>x <span class="op">=</span> <span class="fl">1</span><span class="op">)</span> <span class="op">==</span> <span class="fl">2</span><span class="op">)</span></span>
 <span><span class="va">c2</span></span></code></pre></div>
 <p>An <code>as.data.frame</code> method is available to make subsetting

@@ -28,7 +28,8 @@ package_coverage(
 
 - path:
 
-  file path to the package, or to an installed package.
+  file path to the package, or to an installed package. Several paths
+  measure the coverage of several packages together (see below).
 
 - type:
 
@@ -43,9 +44,10 @@ package_coverage(
 
 - relative_path:
 
-  whether to output the paths as relative or absolute paths. If a
-  string, it is interpreted as a root path and all paths will be
-  relative to that root.
+  whether to output the paths as relative or absolute paths, relative to
+  the package root, or for several packages, to the directory that
+  contains all of them. If a string, it is interpreted as a root path
+  and all paths will be relative to that root.
 
 - quiet:
 
@@ -162,6 +164,18 @@ Parallelized code using parallel's `mcparallel()` needs to use a patched
 on parallel, but can also be explicitly set using the global option
 `covr.fix_parallel_mcexit` or the environment variable
 `COVR_FIX_PARALLEL_MCEXIT`.
+
+## Several packages
+
+With several `path`s, e.g. the packages of a monorepo, all the packages
+are installed and instrumented in the same library, the tests (and other
+`type`s) of each are run in turn, and `code` is run once with all of
+them attached. The coverage of each package includes the code that the
+tests of the others run, e.g. of a package that they import. File names
+are relative to the directory that contains all the packages, e.g.
+`pkgA/R/utils.R`. To run the code some other way, e.g. with a test
+runner or build system, see
+[`instrument_packages()`](https://covr.r-lib.org/reference/instrument_packages.md).
 
 ## See also
 

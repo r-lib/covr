@@ -54,15 +54,15 @@
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/r-lib/covr/blob/site-4.0.0/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/r-lib/covr/blob/main/DESCRIPTION)
 
 Hester J (2026). *covr: Test Coverage for Packages*. R package version
-4.0.0, <https://covr.r-lib.org>.
+4.1.0, <https://covr.r-lib.org>.
 
     @Manual{,
       title = {covr: Test Coverage for Packages},
       author = {Jim Hester},
       year = {2026},
-      note = {R package version 4.0.0},
+      note = {R package version 4.1.0},
       url = {https://covr.r-lib.org},
     }

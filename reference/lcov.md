@@ -51,8 +51,9 @@ the `if` or [`switch()`](https://rdrr.io/r/base/switch.html) never ran.
 taken.
 
 Source file paths (`SF`) are written as covr reports them, for a package
-relative to the package root, so tools such as `genhtml` should be run
-from that directory.
+relative to the package root, and for several packages relative to the
+directory that contains all of them, so tools such as `genhtml` should
+be run from that directory.
 
 ## Examples
 
@@ -65,7 +66,7 @@ tmp <- tempfile(fileext = ".info")
 lcov(cov, tmp)
 cat(readLines(tmp), sep = "\n")
 #> TN:
-#> SF:/tmp/RtmpvpKgL4/source.R190e6425f4a0
+#> SF:/tmp/RtmpXKYlFF/source.R19496f5d9c0e
 #> FN:2,f
 #> FN:5,g
 #> FNDA:1,f

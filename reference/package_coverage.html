@@ -11,7 +11,7 @@ vignette and example code."><meta property="og:image" content="https://covr.r-li
 
     <a class="navbar-brand me-2" href="../index.html">covr</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="Released version">4.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -24,6 +24,7 @@ vignette and example code."><meta property="og:image" content="https://covr.r-li
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-articles" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">Articles</button>
   <ul class="dropdown-menu" aria-labelledby="dropdown-articles"><li><a class="dropdown-item" href="../articles/how_it_works.html">How does covr work anyway?</a></li>
     <li><a class="dropdown-item" href="../articles/shiny.html">Coverage of Shiny apps</a></li>
+    <li><a class="dropdown-item" href="../articles/base-r.html">Coverage of R itself</a></li>
   </ul></li>
 <li class="nav-item dropdown">
   <button class="nav-link dropdown-toggle" type="button" id="dropdown-news" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">News</button>
@@ -43,7 +44,7 @@ vignette and example code."><meta property="og:image" content="https://covr.r-li
 <div class="row">
   <main id="main" class="col-md-9"><div class="page-header">
       <img src="../logo.png" class="logo" alt=""><h1>Calculate test coverage for a package</h1>
-      <small class="dont-index">Source: <a href="https://github.com/r-lib/covr/blob/site-4.0.0/R/package_coverage.R" class="external-link"><code>R/package_coverage.R</code></a></small>
+      <small class="dont-index">Source: <a href="https://github.com/r-lib/covr/blob/main/R/package_coverage.R" class="external-link"><code>R/package_coverage.R</code></a></small>
       <div class="d-none name"><code>package_coverage.Rd</code></div>
     </div>
 
@@ -77,7 +78,8 @@ vignette and example code.</p>
 
 
 <dl><dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
-<dd><p>file path to the package, or to an installed package.</p></dd>
+<dd><p>file path to the package, or to an installed package. Several
+paths measure the coverage of several packages together (see below).</p></dd>
 
 
 <dt id="arg-type">type<a class="anchor" aria-label="anchor" href="#arg-type"></a></dt>
@@ -94,8 +96,9 @@ are used for each type of coverage.</p></dd>
 
 <dt id="arg-relative-path">relative_path<a class="anchor" aria-label="anchor" href="#arg-relative-path"></a></dt>
 <dd><p>whether to output the paths as relative or absolute
-paths. If a string, it is interpreted as a root path and all paths will be
-relative to that root.</p></dd>
+paths, relative to the package root, or for several packages, to the
+directory that contains all of them. If a string, it is interpreted as a
+root path and all paths will be relative to that root.</p></dd>
 
 
 <dt id="arg-quiet">quiet<a class="anchor" aria-label="anchor" href="#arg-quiet"></a></dt>
@@ -204,6 +207,19 @@ use a patched <code>parallel:::mcexit</code>. This is done automatically if the
 package depends on <span class="pkg">parallel</span>, but can also be explicitly set using the
 global option <code>covr.fix_parallel_mcexit</code> or the environment variable
 <code>COVR_FIX_PARALLEL_MCEXIT</code>.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="several-packages">Several packages<a class="anchor" aria-label="anchor" href="#several-packages"></a></h2>
+
+
+<p>With several <code>path</code>s, e.g. the packages of a monorepo, all the packages are
+installed and instrumented in the same library, the tests (and other
+<code>type</code>s) of each are run in turn, and <code>code</code> is run once with all of them
+attached. The coverage of each package includes the code that the tests of
+the others run, e.g. of a package that they import. File names are
+relative to the directory that contains all the packages, e.g.
+<code>pkgA/R/utils.R</code>. To run the code some other way, e.g. with a test runner
+or build system, see <code><a href="instrument_packages.html">instrument_packages()</a></code>.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
