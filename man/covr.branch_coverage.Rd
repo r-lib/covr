@@ -36,11 +36,8 @@ for \code{for}, when it finishes its sequence without exiting via \code{break},
 \code{return()} or an error). A loop that runs at least once and finishes
 normally takes both branches; a loop whose body never runs misses
 \code{"body"}, and a loop that always exits early via \code{break}, \code{return()} or an
-error misses \code{"exit"}. For \code{for} loops, \code{break} is tracked statically in
-the loop body (outside nested loops, functions, and base or \code{rlang}
-quoting calls), so dynamic breaks such as \code{eval(quote(break))} are not
-detected as early exits, and custom non-standard evaluation calls that
-capture \code{break} without evaluating it may see the rewritten expression.
+error misses \code{"exit"}. Dynamic breaks in \code{for} loops, such as
+\code{eval(quote(break))}, are not detected.
 }
 
 \code{&&}, \code{||}, \code{repeat} and \verb{while (TRUE)} loops have no branches, nor does

@@ -100,9 +100,6 @@ trace_calls <- function(
     if (is.null(src_ref) && is_conditional_or_loop(x)) {
       own_ref <- parent_ref %||% (if (!is.null(impute_ref)) impute_ref())
       src_ref <- impute_srcref(x, own_ref)
-      if (!is.null(attr(src_ref, "decision_srcref"))) {
-        own_ref <- attr(src_ref, "decision_srcref")
-      }
     }
     if (
       (identical(x[[1]], as.name("<-")) || identical(x[[1]], as.name("="))) && # nolint
