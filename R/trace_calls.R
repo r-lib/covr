@@ -340,6 +340,7 @@ clear_counters <- function(scope = NULL) {
       keys <- ls(branches, all.names = TRUE)
       rm(envir = branches, list = keys[in_scope(keys, scope)])
     }
+    clear_for_breaks(scope)
     # Without other traces there is nothing to keep, so clear it all, as this
     # also drops the recorded tests.
     if (
@@ -348,6 +349,7 @@ clear_counters <- function(scope = NULL) {
       return(invisible())
     }
   }
+  clear_for_breaks()
   .Call(covr_counter_reset, FALSE)
   rm(envir = .counters, list = ls(envir = .counters, all.names = TRUE))
   rm(envir = .current_test, list = ls(envir = .current_test))

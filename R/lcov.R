@@ -15,9 +15,9 @@
 #'
 #' Branches are only recorded if they were measured with
 #' `options(covr.branch_coverage = TRUE)` (see [covr.branch_coverage]). Each
-#' branch gets a `BRDA` record on the line where its `if` or `switch()`
-#' starts, numbered from zero within each `if` or `switch()`. Its count is `-`
-#' if the `if` or `switch()` never ran. `BRF` and `BRH` give the number of
+#' branch gets a `BRDA` record on the line where its `if`, `switch()`, `for` or
+#' `while` starts, numbered from zero within each decision. Its count is `-` if
+#' the decision never ran. `BRF` and `BRH` give the number of
 #' branches and the number of branches taken.
 #'
 #' Source file paths (`SF`) are written as covr reports them, for a package

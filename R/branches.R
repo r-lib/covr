@@ -1,14 +1,14 @@
 #' Branch coverage
 #'
 #' By setting `options(covr.branch_coverage = TRUE)` before measuring
-#' coverage, covr also records which branches of each `if` and `switch()` in R
-#' code were taken. Line and expression coverage are the same as without it.
-#' Branch coverage is experimental: what counts as a branch, and how branches
-#' are stored and reported, may change.
+#' coverage, covr also records which branches of each `if`, `switch()`, `for`
+#' and `while` in R code were taken. Line and expression coverage are the same
+#' as without it. Branch coverage is experimental: what counts as a branch, and
+#' how branches are stored and reported, may change.
 #'
 #' The option is read when the code is instrumented, so it has no cost when it
-#' is not set. When it is set, every `if` and `switch()` that runs calls a
-#' function of covr, which makes the code slower.
+#' is not set. When it is set, every `if`, `switch()`, `for` and `while` that
+#' runs calls functions of covr, which makes the code slower.
 #'
 #' @section Branches:
 #'
@@ -23,21 +23,29 @@
 #'   without a default arm has another branch, `"<no match>"`, taken when no
 #'   arm matches, including a number that selects no arm. A `switch()` with
 #'   arms in `...` has no branches.
+#' * A `for` or `while` loop has two branches, `"body"` and `"exit"`. `"body"`
+#'   is taken each time the loop enters its body, and `"exit"` is taken when
+#'   the loop finishes normally (for `while`, when its condition is `FALSE`;
+#'   for `for`, when it finishes its sequence without exiting via `break`,
+#'   `return()` or an error). A loop that runs at least once and finishes
+#'   normally takes both branches; a loop whose body never runs misses
+#'   `"body"`, and a loop that always exits early via `break`, `return()` or an
+#'   error misses `"exit"`.
 #'
-#' `&&`, `||` and loops have no branches, nor does compiled code.
+#' `&&`, `||` and `repeat` loops have no branches, nor does compiled code.
 #'
-#' If the line where an `if` or `switch()` starts is excluded, e.g. with
-#' `# nocov` (see [exclusions]), all its branches are excluded too.
+#' If the line where an `if`, `switch()`, `for` or `while` starts is excluded,
+#' e.g. with `# nocov` (see [exclusions]), all its branches are excluded too.
 #'
 #' @section Results:
 #'
 #' The branches are in the `branches` attribute of the coverage object, a list
-#' with an element for each `if` and `switch()`, named like the elements of
-#' the coverage object (see [coverage]). Each is a list with the `srcref` of
-#' the `if` or `switch()`, its `functions`, the `labels` of its branches, and
-#' `value`, the number of times each branch was taken. Use
-#' `tally_coverage(by = "branch")` for a data frame with one row for each
-#' branch, and `percent_coverage(by = "branch")` for the percentage of
+#' with an element for each `if`, `switch()`, `for` and `while`, named like the
+#' elements of the coverage object (see [coverage]). Each is a list with the
+#' `srcref` of the `if`, `switch()`, `for` or `while`, its `functions`, the
+#' `labels` of its branches, and `value`, the number of times each branch was
+#' taken. Use `tally_coverage(by = "branch")` for a data frame with one row for
+#' each branch, and `percent_coverage(by = "branch")` for the percentage of
 #' branches taken.
 #'
 #' [report()], [file_report()], [lcov()], [cobertura()], [sonarqube()],
@@ -63,11 +71,11 @@ NULL
 # Branch coverage of R code (#279), enabled with
 # `options(covr.branch_coverage = TRUE)` when the code is instrumented.
 #
-# Each decision (an `if` or `switch` call) has an entry in the environment
-# `.counters$branches`, keyed like a counter by the srcref of the decision,
-# holding its `srcref`, `functions`, the `labels` of its branches and their
-# counts in `value`. The `branches` element of the counters is handled like
-# their `tests` element: it is saved in trace files, merged by
+# Each decision (an `if`, `switch`, `for` or `while` call) has an entry in the
+# environment `.counters$branches`, keyed like a counter by the srcref of the
+# decision, holding its `srcref`, `functions`, the `labels` of its branches and
+# their counts in `value`. The `branches` element of the counters is handled
+# like their `tests` element: it is saved in trace files, merged by
 # `merge_coverage()`, and becomes the `branches` attribute of the coverage
 # object.
 
@@ -78,6 +86,8 @@ trace_branches <- function(traced, x, src_ref, parent_functions) {
     as.character(x[[1L]]),
     "if" = trace_if(traced, src_ref, parent_functions),
     "switch" = trace_switch(traced, x, src_ref, parent_functions),
+    "while" = trace_while(traced, src_ref, parent_functions),
+    "for" = trace_for(traced, src_ref, parent_functions),
     traced
   )
 }
@@ -88,6 +98,106 @@ trace_if <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("TRUE", "FALSE"))
   traced[[2L]] <- as.call(list(covr_call("branch"), key, traced[[2L]]))
   traced
+}
+
+# `while (cond) body` becomes `while (covr:::branch(key, cond)) body`, counting
+# `"body"` (1L) each time `cond` is truthy and `"exit"` (2L) when `cond` is
+# falsy (normal termination, not `break`, `return()` or an error).
+trace_while <- function(traced, src_ref, parent_functions) {
+  key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  traced[[2L]] <- as.call(list(covr_call("branch"), key, traced[[2L]]))
+  traced
+}
+
+# `for (var in seq) body` counts `"body"` (1L) at the start of each iteration
+# and `"exit"` (2L) when the loop finishes its sequence without `break`,
+# `return()` or an error. Direct `break` calls in `body` (outside nested loops,
+# functions and base quoting calls) are rewritten to notify
+# `branch_for_break(key)` before breaking, keyed by the calling frame so nested
+# loops, recursion and `tryCatch(..., finally = ...)` do not collide.
+# `branch_for_exit(key)` returns `invisible(NULL)` like `for`.
+trace_for <- function(traced, src_ref, parent_functions) {
+  key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  rewritten <- rewrite_for_breaks(traced[[4L]], key)
+  traced[[4L]] <- call(
+    "{",
+    as.call(list(covr_call("branch_arm"), key, 1L)),
+    rewritten$expr
+  )
+  exit_call <- as.call(list(covr_call("branch_for_exit"), key))
+  if (rewritten$has_break) {
+    call(
+      "{",
+      as.call(list(covr_call("branch_for_enter"), key)),
+      traced,
+      exit_call
+    )
+  } else {
+    call("{", traced, exit_call)
+  }
+}
+
+rewrite_for_breaks <- function(x, key) {
+  has_break <- FALSE
+  walk <- function(expr) {
+    if (!is.call(expr)) {
+      return(expr)
+    }
+    head <- expr[[1L]]
+    if (is.symbol(head)) {
+      name <- as.character(head)
+      if (name == "break" && length(expr) == 1L) {
+        has_break <<- TRUE
+        return(call(
+          "{",
+          as.call(list(covr_call("branch_for_break"), key)),
+          expr
+        ))
+      }
+      if (
+        name %in%
+          c(
+            "while",
+            "repeat",
+            "function",
+            "~",
+            "quote",
+            "bquote",
+            "substitute",
+            "expression"
+          )
+      ) {
+        return(expr)
+      }
+      if (name == "for") {
+        # A `break` in a nested `for`'s sequence expression targets the outer
+        # loop, whereas `break` in its body targets the nested `for`.
+        if (length(expr) >= 3L && !is_missing_arg(expr[[3L]])) {
+          expr[3L] <- list(walk(expr[[3L]]))
+        }
+        return(expr)
+      }
+    } else if (is_base_quoting_call(head)) {
+      return(expr)
+    }
+    for (i in seq_along(expr)) {
+      if (!is_missing_arg(expr[[i]])) {
+        expr[i] <- list(walk(expr[[i]]))
+      }
+    }
+    expr
+  }
+  list(expr = walk(x), has_break = has_break)
+}
+
+is_base_quoting_call <- function(head) {
+  is.call(head) &&
+    length(head) == 3L &&
+    identical(head[[1L]], as.symbol("::")) &&
+    identical(head[[2L]], as.symbol("base")) &&
+    is.symbol(head[[3L]]) &&
+    as.character(head[[3L]]) %in%
+      c("quote", "bquote", "substitute", "expression", "~")
 }
 
 # Each arm of a `switch()` counts its branch before it is evaluated. Arms that
@@ -232,6 +342,62 @@ branch_arm <- function(key, i) {
   record_branch(key, i)
 }
 
+consume_for_break <- function(key, frame) {
+  for_breaks <- the$for_breaks
+  if (is.null(for_breaks)) {
+    return(FALSE)
+  }
+  envs <- for_breaks[[key]]
+  if (is.null(envs)) {
+    return(FALSE)
+  }
+  hit <- vlapply(envs, identical, frame)
+  if (!any(hit)) {
+    return(FALSE)
+  }
+  keep <- !hit
+  if (any(keep)) {
+    for_breaks[[key]] <- envs[keep]
+  } else {
+    rm(list = key, envir = for_breaks)
+  }
+  TRUE
+}
+
+branch_for_enter <- function(key) {
+  consume_for_break(key, parent.frame())
+  invisible()
+}
+
+branch_for_break <- function(key) {
+  if (is.null(the$for_breaks)) {
+    the$for_breaks <- new.env(parent = emptyenv())
+  }
+  the$for_breaks[[key]] <- c(list(parent.frame()), the$for_breaks[[key]])
+  invisible()
+}
+
+branch_for_exit <- function(key) {
+  if (!consume_for_break(key, parent.frame())) {
+    record_branch(key, 2L)
+  }
+  invisible(NULL)
+}
+
+clear_for_breaks <- function(scope = NULL) {
+  for_breaks <- the$for_breaks
+  if (is.null(for_breaks)) {
+    return(invisible())
+  }
+  if (is.null(scope)) {
+    the$for_breaks <- NULL
+  } else {
+    keys <- ls(for_breaks, all.names = TRUE)
+    rm(envir = for_breaks, list = keys[in_scope(keys, scope)])
+  }
+  invisible()
+}
+
 branch_miss <- function(key) {
   record_branch(key, length(.counters$branches[[key]]$value))
   invisible(NULL)
@@ -268,6 +434,7 @@ record_branch <- function(key, i) {
 }
 
 zero_branches <- function(scope = NULL) {
+  clear_for_breaks(scope)
   branches <- .counters$branches
   if (is.null(branches)) {
     return()
@@ -405,10 +572,10 @@ tally_branches <- function(x) {
   df
 }
 
-# The index of each `if` and `switch()` among those on its line, from zero in
-# the order they start, for the branches `df` from `tally_branches()` (which
-# sorts them by file, line and column). This is the "block" of LCOV and
-# Coveralls.
+# The index of each decision (`if`, `switch()`, `for` or `while`) among those
+# on its line, from zero in the order they start, for the branches `df` from
+# `tally_branches()` (which sorts them by file, line and column). This is the
+# "block" of LCOV and Coveralls.
 branch_blocks <- function(df) {
   id <- paste(df$filename, df$line, df$column, sep = "\r")
   decision <- match(id, unique(id))
