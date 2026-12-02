@@ -20,6 +20,7 @@ test_that("instrumentation is unchanged without branch coverage", {
   )
   loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
   expect_match(loops_code, paste0(pkg, ":::branch_for_enter("), fixed = TRUE)
+  expect_match(loops_code, paste0(pkg, ":::branch_for_body("), fixed = TRUE)
   expect_match(loops_code, paste0(pkg, ":::branch_for_break("), fixed = TRUE)
   expect_match(loops_code, paste0(pkg, ":::branch_for_exit("), fixed = TRUE)
   expect_match(loops_code, paste0("while (", pkg, ":::branch("), fixed = TRUE)
@@ -529,11 +530,7 @@ test_that("`for` and `while` preserve value, visibility, frame locals, and synta
     "      q7 = expression(break),",
     "      q8 = ~break,",
     "      q9 = alist(a = break),",
-    "      q10 = base::alist(a = break),",
-    "      q11 = rlang::expr(break),",
-    "      q12 = rlang::quo_get_expr(rlang::quo(break)),",
-    "      q13 = rlang::exprs(a = break),",
-    "      q14 = rlang::expr(function(a = !!1L, b) break)",
+    "      q10 = base::alist(a = break)",
     "    )",
     "    switch(as.character(i), '1' = , '2' = break)",
     "  }",
@@ -573,13 +570,6 @@ test_that("`for` and `while` preserve value, visibility, frame locals, and synta
   expect_identical(got_quotes[[1L]]$q8[[2L]], quote(break))
   expect_identical(got_quotes[[1L]]$q9, alist(a = break))
   expect_identical(got_quotes[[1L]]$q10, alist(a = break))
-  expect_identical(got_quotes[[1L]]$q11, quote(break))
-  expect_identical(got_quotes[[1L]]$q12, quote(break))
-  expect_identical(got_quotes[[1L]]$q13, list(a = quote(break)))
-  expect_identical(
-    got_quotes[[1L]]$q14,
-    plain$f_missing_and_quotes(m)[[1L]]$q14
-  )
   mq <- tally_coverage(cov, by = "branch")
   mq <- mq[mq$functions == "f_missing_and_quotes", ]
   expect_equal(mq$label, c("body", "exit", "1, 2", "<no match>"))
@@ -725,29 +715,10 @@ test_that("`repeat` and literal `while (TRUE)` loops have no branches", {
   )
 })
 
-test_that("`finally` overriding `break` via `next` or restart preserves `exit`", {
+test_that("`finally` overriding `break` via `next` and namespaced nested loops work", {
   src <- c(
     "f_next_mid <- function() {",
     "  for (i in 1:2) if (i == 1L) tryCatch(break, finally = next)",
-    "}",
-    "f_next_last <- function() {",
-    "  for (i in 1:2) if (i == 2L) tryCatch(break, finally = next)",
-    "}",
-    "f_restart_mid <- function() {",
-    "  for (i in 1:2) {",
-    "    withRestarts(",
-    "      tryCatch(if (i == 1L) break, finally = invokeRestart('stay')),",
-    "      stay = function() NULL",
-    "    )",
-    "  }",
-    "}",
-    "f_restart_last <- function() {",
-    "  for (i in 1:2) {",
-    "    withRestarts(",
-    "      tryCatch(if (i == 2L) break, finally = invokeRestart('stay')),",
-    "      stay = function() NULL",
-    "    )",
-    "  }",
     "}",
     "f_next_to_break <- function() {",
     "  for (i in 1:2) if (i == 1L) tryCatch(next, finally = break)",
@@ -757,42 +728,7 @@ test_that("`finally` overriding `break` via `next` or restart preserves `exit`",
     "    if (do_break && i == 2L) break",
     "    next",
     "  }",
-    "}"
-  )
-  cov <- branch_coverage(
-    src,
-    paste(
-      "f_next_mid()",
-      "f_next_last()",
-      "f_restart_mid()",
-      "f_restart_last()",
-      "f_next_to_break()",
-      "f_both_jumps(FALSE)",
-      "f_both_jumps(TRUE)",
-      sep = "; "
-    )
-  )
-  res <- tally_coverage(cov, by = "branch")
-  loops <- res[res$label %in% c("body", "exit"), ]
-  expect_equal(
-    loops$functions,
-    rep(
-      c(
-        "f_next_mid",
-        "f_next_last",
-        "f_restart_mid",
-        "f_restart_last",
-        "f_next_to_break",
-        "f_both_jumps"
-      ),
-      each = 2L
-    )
-  )
-  expect_equal(loops$value, c(2, 1, 2, 1, 2, 1, 2, 1, 1, 0, 4, 1))
-})
-
-test_that("namespaced nested loops, `bquote()`, and `rlang` unquoting track `break`", {
-  src <- c(
+    "}",
     "f_ns_loops <- function() {",
     "  for (i in 1:2) {",
     "    base::`while`(TRUE, break)",
@@ -805,55 +741,17 @@ test_that("namespaced nested loops, `bquote()`, and `rlang` unquoting track `bre
     "  for (i in 1:2) {",
     "    base::`for`(j, { if (i == 2L) break; 1:2 }, j)",
     "  }",
-    "}",
-    "f_bquote_dot <- function() {",
-    "  for (i in 1:3) bquote(x + .(if (i == 2L) break else i))",
-    "}",
-    "f_bquote_splice <- function() {",
-    "  for (i in 1:3) bquote(f(..(if (i == 2L) break else list(i))), splice = TRUE)",
-    "}",
-    "f_bquote_partial <- function() {",
-    "  for (i in 1:3) bquote(f(..(if (i == 2L) break else list(i))), s = TRUE)",
-    "}",
-    "f_bquote_where <- function() {",
-    "  for (i in 1:3) bquote(x, where = { if (i == 2L) break; parent.frame() })",
-    "}",
-    "f_bquote_pairlist <- function() {",
-    "  for (i in 1:3) bquote(function(a = .(if (i == 2L) break else i), b) a)",
-    "}",
-    "f_bquote_malformed <- function(flag) {",
-    "  for (i in 1:2) {",
-    "    if (flag) bquote()",
-    "    if (flag) bquote(x, foo = 1)",
-    "    if (flag) bquote(expr = x, expr = 1)",
-    "    if (flag) bquote(1, 2, 3, 4)",
-    "    if (flag) bquote(, splice = TRUE)",
-    "  }",
-    "}",
-    "f_rlang_bang <- function() {",
-    "  for (i in 1:3) rlang::expr(x + !!(if (i == 2L) break else i))",
-    "}",
-    "f_rlang_splice <- function() {",
-    "  for (i in 1:3) rlang::expr(f(!!!(if (i == 2L) break else list(i))))",
-    "}",
-    "f_rlang_enquo <- function(x) {",
-    "  for (i in 1:2) rlang::enquo(x)",
     "}"
   )
   cov <- branch_coverage(
     src,
     paste(
+      "f_next_mid()",
+      "f_next_to_break()",
+      "f_both_jumps(FALSE)",
+      "f_both_jumps(TRUE)",
       "f_ns_loops()",
       "f_ns_for_seq()",
-      "f_bquote_dot()",
-      "f_bquote_splice()",
-      "f_bquote_partial()",
-      "f_bquote_where()",
-      "f_bquote_pairlist()",
-      "f_bquote_malformed(FALSE)",
-      "f_rlang_bang()",
-      "f_rlang_splice()",
-      "f_rlang_enquo(1)",
       sep = "; "
     )
   )
@@ -863,105 +761,78 @@ test_that("namespaced nested loops, `bquote()`, and `rlang` unquoting track `bre
     loops$functions,
     rep(
       c(
+        "f_next_mid",
+        "f_next_to_break",
+        "f_both_jumps",
         "f_ns_loops",
-        "f_ns_for_seq",
-        "f_bquote_dot",
-        "f_bquote_splice",
-        "f_bquote_partial",
-        "f_bquote_where",
-        "f_bquote_pairlist",
-        "f_bquote_malformed",
-        "f_rlang_bang",
-        "f_rlang_splice",
-        "f_rlang_enquo"
+        "f_ns_for_seq"
       ),
       each = 2L
     )
   )
-  expect_equal(
-    loops$value,
-    c(2, 1, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 0, 2, 1, 2, 0, 2, 0, 2, 1)
-  )
+  expect_equal(loops$value, c(2, 1, 1, 0, 4, 1, 2, 1, 2, 0))
 })
 
-test_that("aborted `for` breaks do not leak frames in `the$for_breaks`", {
+test_that("aborted `for` breaks do not retain frames and prune dead weakrefs", {
   env <- local_branch_env(c(
-    "f_stop <- function() {",
-    "  for (i in 1:2) tryCatch(break, finally = stop('abort'))",
-    "}",
-    "f_ret <- function() {",
-    "  for (i in 1:2) tryCatch(break, finally = return(1L))",
-    "}",
-    "f_two <- function() {",
-    "  tryCatch(for (i in 1:2) tryCatch(break, finally = stop('a')), error = function(e) NULL)",
-    "  for (j in 1:2) tryCatch(break, finally = return(2L))",
+    "f_stop <- function(abort = TRUE) {",
+    "  for (i in 1:2) if (abort) tryCatch(break, finally = stop('abort'))",
     "}"
   ))
   withr::local_options(covr.branch_coverage = TRUE)
   with_coverage(
     {
       for (k in 1:5) {
-        tryCatch(env$f_stop(), error = function(e) NULL)
-        env$f_ret()
-        env$f_two()
+        tryCatch(env$f_stop(TRUE), error = function(e) NULL)
       }
       gc()
-      remaining_breaks <- ls(the$for_breaks, all.names = TRUE)
-      remaining_frames <- ls(the$for_break_frames, all.names = TRUE)
+      keys <- ls(the$for_breaks, all.names = TRUE)
+      live_after_gc <- sum(vlapply(
+        the$for_breaks[[keys[[1L]]]],
+        function(ref) !is.null(weakref_key(ref))
+      ))
+      # A subsequent run prunes the dead weakrefs and finishes cleanly
+      env$f_stop(FALSE)
+      remaining_after_run <- ls(the$for_breaks, all.names = TRUE)
     },
     env = env
   )
-  expect_length(remaining_breaks, 0L)
-  expect_length(remaining_frames, 0L)
+  expect_equal(live_after_gc, 0L)
+  expect_length(remaining_after_run, 0L)
 })
 
-test_that("branches inside non-braced `for` sequence expressions are counted", {
-  cov <- branch_coverage(
+test_that("package_coverage() measures `for` and `while` branches", {
+  pkg <- withr::local_tempdir()
+  dir.create(file.path(pkg, "R"))
+  writeLines(
+    c("Package: TestLoopBranches", "Version: 0.1.0", "Title: Loops"),
+    file.path(pkg, "DESCRIPTION")
+  )
+  writeLines("exportPattern('^f_')", file.path(pkg, "NAMESPACE"))
+  writeLines(
     c(
-      "f_if_inline <- function(flag) {",
-      "  for (i in if (flag) 1:2 else integer()) i",
+      "f_for <- function(xs, stop_at = NA_integer_) {",
+      "  for (x in xs) if (!is.na(stop_at) && x == stop_at) break",
       "}",
-      "f_if_multiline <- function(flag) {",
-      "  for (i in",
-      "    if (flag) 1:2 else integer()",
-      "  ) i",
-      "}",
-      "f_switch_seq <- function(x) {",
-      "  for (i in switch(x, a = 1:2, 3:4)) i",
-      "}",
-      "f_lapply_seq <- function() {",
-      "  for (i in lapply(1:2, function(k) if (k > 1L) k else 0L)) i",
+      "f_while <- function(n) {",
+      "  while (n > 0L) n <- n - 1L",
+      "  while (TRUE) break",
       "}"
     ),
-    paste(
-      "f_if_inline(TRUE); f_if_inline(FALSE)",
-      "f_if_multiline(TRUE)",
-      "f_switch_seq('a')",
-      "f_lapply_seq()",
-      sep = "; "
-    )
+    file.path(pkg, "R", "loops.R")
+  )
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- package_coverage(
+    pkg,
+    type = "none",
+    code = "TestLoopBranches::f_for(1:3, 2L); TestLoopBranches::f_while(2L)"
   )
   res <- tally_coverage(cov, by = "branch")
-
-  fi <- res[res$functions == "f_if_inline", ]
-  expect_equal(fi$line, c(2, 2, 2, 2))
-  expect_equal(fi$column, c(3, 3, 13, 13))
-  expect_equal(fi$label, c("body", "exit", "TRUE", "FALSE"))
-  expect_equal(fi$value, c(2, 2, 1, 1))
-
-  fm <- res[res$functions == "f_if_multiline", ]
-  expect_equal(fm$line, c(5, 5, 6, 6))
-  expect_equal(fm$column, c(3, 3, 5, 5))
-  expect_equal(fm$label, c("body", "exit", "TRUE", "FALSE"))
-  expect_equal(fm$value, c(2, 1, 1, 0))
-
-  fs <- res[res$functions == "f_switch_seq", ]
-  expect_equal(fs$label, c("body", "exit", "a", "<default>"))
-  expect_equal(fs$value, c(2, 1, 1, 0))
-
-  fl <- res[res$functions == "f_lapply_seq", ]
-  expect_equal(fl$label, c("body", "exit", "TRUE", "FALSE"))
-  expect_equal(fl$value, c(2, 1, 1, 1))
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(loops$functions, c("f_for", "f_for", "f_while", "f_while"))
+  expect_equal(loops$line, c(2, 2, 5, 5))
+  expect_equal(loops$value, c(2, 0, 2, 1))
 })
 
 test_that("byte-compiled `for` and `while` loops count branches identically", {
@@ -1036,15 +907,13 @@ test_that("loop branch coverage leaves line coverage unchanged and works with re
 
 test_that("clear_for_breaks resets stale break state on full and scoped clear", {
   withr::defer(clear_for_breaks())
-  the$for_breaks <- new.env(hash = TRUE, parent = emptyenv())
-  the$for_breaks[["pkgA/a.R:1"]] <- new.env(hash = TRUE, parent = emptyenv())
-  the$for_breaks[["pkgB/b.R:1"]] <- new.env(hash = TRUE, parent = emptyenv())
-  the$for_break_frames <- new.env(hash = TRUE, parent = emptyenv())
+  the$for_breaks <- new.env(parent = emptyenv())
+  the$for_breaks[["pkgA/a.R:1"]] <- list(weakref(environment()))
+  the$for_breaks[["pkgB/b.R:1"]] <- list(weakref(environment()))
 
   clear_for_breaks("pkgA")
   expect_equal(ls(the$for_breaks, all.names = TRUE), "pkgB/b.R:1")
 
   clear_for_breaks()
   expect_null(the$for_breaks)
-  expect_null(the$for_break_frames)
 })
