@@ -15,9 +15,9 @@
 #'
 #' Branches are only recorded if they were measured with
 #' `options(covr.branch_coverage = TRUE)` (see [covr.branch_coverage]). Each
-#' branch gets a `BRDA` record on the line where its `if` or `switch()`
-#' starts, numbered from zero within each `if` or `switch()`. Its count is `-`
-#' if the `if` or `switch()` never ran. `BRF` and `BRH` give the number of
+#' branch gets a `BRDA` record on the line where its `if`, `switch()`, `for` or
+#' `while` starts, numbered from zero within each decision. Its count is `-` if
+#' the decision never ran. `BRF` and `BRH` give the number of
 #' branches and the number of branches taken.
 #'
 #' Source file paths (`SF`) are written as covr reports them, for a package
@@ -113,8 +113,8 @@ lcov_function_lines <- function(funs, lines) {
 }
 
 # The `BRDA`, `BRF` and `BRH` records of the branches of one file, from
-# `tally_coverage(by = "branch")`. A branch's count is `-` if its `if` or
-# `switch()` never ran.
+# `tally_coverage(by = "branch")`. A branch's count is `-` if its decision
+# never ran.
 lcov_branches <- function(df) {
   decision <- paste(df$line, df$column)
   ran <- ave(df$value, decision, FUN = sum) > 0

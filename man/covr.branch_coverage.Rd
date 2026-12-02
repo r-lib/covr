@@ -5,15 +5,15 @@
 \title{Branch coverage}
 \description{
 By setting \code{options(covr.branch_coverage = TRUE)} before measuring
-coverage, covr also records which branches of each \code{if} and \code{switch()} in R
-code were taken. Line and expression coverage are the same as without it.
-Branch coverage is experimental: what counts as a branch, and how branches
-are stored and reported, may change.
+coverage, covr also records which branches of each \code{if}, \code{switch()}, \code{for}
+and \code{while} in R code were taken. Line and expression coverage are the same
+as without it. Branch coverage is experimental: what counts as a branch, and
+how branches are stored and reported, may change.
 }
 \details{
 The option is read when the code is instrumented, so it has no cost when it
-is not set. When it is set, every \code{if} and \code{switch()} that runs calls a
-function of covr, which makes the code slower.
+is not set. When it is set, every \code{if}, \code{switch()}, \code{for} and \code{while} that
+runs calls functions of covr, which makes the code slower.
 }
 \section{Branches}{
 
@@ -29,24 +29,34 @@ share its branch, labelled \code{"a, b"}. An unnamed arm is labelled
 without a default arm has another branch, \code{"<no match>"}, taken when no
 arm matches, including a number that selects no arm. A \code{switch()} with
 arms in \code{...} has no branches.
+\item A \code{for} or \code{while} loop has two branches, \code{"body"} and \code{"exit"}. \code{"body"}
+is taken each time the loop enters its body, and \code{"exit"} is taken when
+the loop finishes normally (for \code{while}, when its condition is \code{FALSE};
+for \code{for}, when it finishes its sequence without exiting via \code{break},
+\code{return()} or an error). A loop that runs at least once and finishes
+normally takes both branches; a loop whose body never runs misses
+\code{"body"}, and a loop that always exits early via \code{break}, \code{return()} or an
+error misses \code{"exit"}. Dynamic breaks in \code{for} loops, such as
+\code{eval(quote(break))}, are not detected.
 }
 
-\code{&&}, \code{||} and loops have no branches, nor does compiled code.
+\code{&&}, \code{||}, \code{repeat} and \verb{while (TRUE)} loops have no branches, nor does
+compiled code.
 
-If the line where an \code{if} or \code{switch()} starts is excluded, e.g. with
-\verb{# nocov} (see \link{exclusions}), all its branches are excluded too.
+If the line where an \code{if}, \code{switch()}, \code{for} or \code{while} starts is excluded,
+e.g. with \verb{# nocov} (see \link{exclusions}), all its branches are excluded too.
 }
 
 \section{Results}{
 
 
 The branches are in the \code{branches} attribute of the coverage object, a list
-with an element for each \code{if} and \code{switch()}, named like the elements of
-the coverage object (see \link{coverage}). Each is a list with the \code{srcref} of
-the \code{if} or \code{switch()}, its \code{functions}, the \code{labels} of its branches, and
-\code{value}, the number of times each branch was taken. Use
-\code{tally_coverage(by = "branch")} for a data frame with one row for each
-branch, and \code{percent_coverage(by = "branch")} for the percentage of
+with an element for each \code{if}, \code{switch()}, \code{for} and \code{while}, named like the
+elements of the coverage object (see \link{coverage}). Each is a list with the
+\code{srcref} of the \code{if}, \code{switch()}, \code{for} or \code{while}, its \code{functions}, the
+\code{labels} of its branches, and \code{value}, the number of times each branch was
+taken. Use \code{tally_coverage(by = "branch")} for a data frame with one row for
+each branch, and \code{percent_coverage(by = "branch")} for the percentage of
 branches taken.
 
 \code{\link[=report]{report()}}, \code{\link[=file_report]{file_report()}}, \code{\link[=lcov]{lcov()}}, \code{\link[=cobertura]{cobertura()}}, \code{\link[=sonarqube]{sonarqube()}},
