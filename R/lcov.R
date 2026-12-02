@@ -113,8 +113,8 @@ lcov_function_lines <- function(funs, lines) {
 }
 
 # The `BRDA`, `BRF` and `BRH` records of the branches of one file, from
-# `tally_coverage(by = "branch")`. A branch's count is `-` if its `if` or
-# `switch()` never ran.
+# `tally_coverage(by = "branch")`. A branch's count is `-` if its decision
+# never ran.
 lcov_branches <- function(df) {
   decision <- paste(df$line, df$column)
   ran <- ave(df$value, decision, FUN = sum) > 0
