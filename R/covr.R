@@ -22,10 +22,10 @@
 #'
 #' \itemize{
 #'   \item `covr.branch_coverage`: If `TRUE` (default `FALSE`), also record
-#'     which branches of each `if` and `switch()` in R code were taken. This
-#'     is experimental. It must be set before the code is instrumented, e.g.
-#'     before calling `package_coverage()`. For more details, see
-#'     `?covr.branch_coverage`.
+#'     which branches of each `if`, `switch()`, `for` and `while` in R code
+#'     were taken. This is experimental. It must be set before the code is
+#'     instrumented, e.g. before calling `package_coverage()`. For more
+#'     details, see `?covr.branch_coverage`.
 #'
 #'   \item `covr.covrignore`: A filename to use as an ignore file,
 #'     listing glob-style wildcarded paths of files to ignore for coverage

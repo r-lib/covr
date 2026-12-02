@@ -36,6 +36,9 @@
 * `package_coverage()` again works with packages that define their own versions
   of base functions such as `structure()`, which the hooks covr adds to the
   package's loader script called instead of the base ones (#807).
+* Experimental branch coverage (`options(covr.branch_coverage = TRUE)`) now
+  also records `"body"` and `"exit"` branches for `for` and `while` loops. See
+  `?covr.branch_coverage`.
 
 # covr 4.1.0
 

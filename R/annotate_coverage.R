@@ -12,9 +12,9 @@
 #'
 #' If branch coverage was measured (see [covr.branch_coverage]), lines with a
 #' branch that was not taken are also shown by default, followed by
-#' `<- not taken:` and the labels of their missed branches. Only `if` and
-#' `switch()` calls that were evaluated count; the others are covered by the
-#' missed lines. Such a line keeps
+#' `<- not taken:` and the labels of their missed branches. Only `if`,
+#' `switch()`, `for` and `while` calls that were evaluated count; the others
+#' are covered by the missed lines. Such a line keeps
 #' its count if it was run.
 #'
 #' @param x A coverage object, e.g. from [package_coverage()] or
