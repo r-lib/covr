@@ -9,7 +9,11 @@ impute_srcref <- function(x, parent_ref) {
   pd_child <- children$pd_child
   pd <- children$pd
   make_srcref <- children$make_srcref
-  impute_conditional(x, pd, pd_child, make_srcref)
+  res <- impute_conditional(x, pd, pd_child, make_srcref)
+  if (!is.null(res) && !identical(children$ref, parent_ref)) {
+    attr(res, "decision_srcref") <- children$ref
+  }
+  res
 }
 
 # Srcrefs for the components of a call without its own srcrefs, used only to
@@ -119,7 +123,7 @@ parse_children <- function(parent_ref) {
       (pd$line1 == parent_ref[[7L]] & pd$line2 == parent_ref[[8L]])) &
     pd$col1 == parent_ref[[2L]] &
     pd$col2 == parent_ref[[4L]] &
-    pd$token == "expr"
+    pd$token %in% c("expr", "forcond")
   pd_expr_idx <- which(pd_expr)
   if (length(pd_expr_idx) == 0L) {
     return(NULL)
@@ -129,6 +133,18 @@ parse_children <- function(parent_ref) {
   pd_expr_idx <- pd_expr_idx[[1L]]
 
   expr_id <- pd$id[pd_expr_idx]
+  inner_idx <- NULL
+  if (pd$token[pd_expr_idx] == "forcond") {
+    # `impute_conditional()` assigns the `forcond` token `(var in seq)` to a
+    # `for` loop's sequence; unwrap it to the inner `expr` so conditionals and
+    # loops inside the sequence can impute their own srcrefs.
+    inner <- which(pd$parent == expr_id & pd$token == "expr")
+    if (length(inner) == 0L) {
+      return(NULL)
+    }
+    inner_idx <- inner[[1L]]
+    expr_id <- pd$id[inner_idx]
+  }
   # Subset the data frame once, excluding comments, as `[.data.frame` is slow
   rows <- which(pd$parent == expr_id & pd$token != "COMMENT")
   rows <- rows[order(pd$line1[rows], pd$col1[rows])]
@@ -199,7 +215,25 @@ parse_children <- function(parent_ref) {
     )
   }
 
-  list(pd = pd, pd_child = pd_child, make_srcref = make_srcref)
+  ref <- if (is.null(inner_idx)) {
+    parent_ref
+  } else {
+    srcref(
+      attr(parent_ref, "srcfile"),
+      c(
+        pd$line1[inner_idx] - line_offset,
+        pd$col1[inner_idx],
+        pd$line2[inner_idx] - line_offset,
+        pd$col2[inner_idx],
+        pd$col1[inner_idx],
+        pd$col2[inner_idx],
+        pd$line1[inner_idx] + parsed_offset,
+        pd$line2[inner_idx] + parsed_offset
+      )
+    )
+  }
+
+  list(pd = pd, pd_child = pd_child, make_srcref = make_srcref, ref = ref)
 }
 
 impute_conditional <- function(x, pd, pd_child, make_srcref) {
