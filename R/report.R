@@ -12,13 +12,13 @@
 #' @section Branches:
 #' If branch coverage was measured with `options(covr.branch_coverage = TRUE)`
 #' (see [covr.branch_coverage]), the report also shows the branches of each
-#' `if` and `switch()`. The title has the percentage of branches taken after
-#' the line coverage, and the list of files has a "Branches" column with the
-#' percentage of the branches of each file that were taken. In the source, a
-#' line with branches has the number of its branches taken out of the total,
-#' e.g. `1/2`; hovering over it or focusing it shows the label and count of
-#' each branch. A line with a branch that wasn't taken is shown as partly
-#' covered, unless its `if` or `switch()` never ran, which leaves it missed.
+#' `if`, `switch()`, `for` and `while`. The title has the percentage of branches
+#' taken after the line coverage, and the list of files has a "Branches" column
+#' with the percentage of the branches of each file that were taken. In the
+#' source, a line with branches has the number of its branches taken out of the
+#' total, e.g. `1/2`; hovering over it or focusing it shows the label and count
+#' of each branch. A line with a branch that wasn't taken is shown as partly
+#' covered, unless its decision never ran, which leaves it missed.
 #' @section Colors:
 #' Covered lines are shown in green and missed lines in red. To use other
 #' colors, set the `covr.report_colors` option to a named character vector of
@@ -692,8 +692,9 @@ to_report_data <- function(x) {
 # by file, line, column and branch): the number of branches `taken`, the
 # `total` number of branches, and `html`, the marker shown in the hits column
 # of the report, e.g. `1/2`, with the label and count of each branch, which
-# are shown when it is hovered or focused. The `if` and `switch()` calls after
-# the first on a line start with a `covr-branch-next` class.
+# are shown when it is hovered or focused. The decisions (`if`, `switch()`,
+# `for` or `while`) after the first on a line start with a `covr-branch-next`
+# class.
 report_branch_lines <- function(df) {
   taken <- !is.na(df$value) & df$value > 0
   next_decision <- branch_blocks(df) > 0 & df$branch == 1L
@@ -897,7 +898,7 @@ renderSourceTable <- function(data, class = "covr-hidden") {
 # coverage and the number of its branches `taken` out of `total` (`NA` for
 # lines without branches). A line with a branch that wasn't taken is partly
 # covered, like on Codecov, unless none of its branches were taken and it
-# wasn't run, as an `if` or `switch()` that never ran is a missed line. Lines
+# wasn't run, as a decision that never ran is a missed line. Lines
 # with branches but no line coverage get their type from the branches.
 branch_line_type <- function(type, taken, total) {
   has_branches <- !is.na(total)
