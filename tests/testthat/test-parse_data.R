@@ -102,3 +102,14 @@ test_that("impute_child_srcrefs returns NULL for unsupported calls", {
   p <- parse_srcrefs("base::c")
   expect_null(impute_child_srcrefs(p$exprs[[1]], p$refs[[1]]))
 })
+
+test_that("parse_children unwraps forcond to the inner sequence expression", {
+  p <- parse_srcrefs("for (i in if (flag) 1:2 else 3:4) i")
+  for_refs <- impute_srcref(p$exprs[[1]], p$refs[[1]])
+  seq_refs <- impute_srcref(p$exprs[[1]][[3L]], for_refs[[3L]])
+  expect_length(seq_refs, 4L)
+  expect_equal(
+    as.integer(attr(seq_refs, "decision_srcref"))[c(2L, 4L)],
+    c(11L, 32L)
+  )
+})

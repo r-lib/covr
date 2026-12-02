@@ -30,9 +30,14 @@
 #'   `return()` or an error). A loop that runs at least once and finishes
 #'   normally takes both branches; a loop whose body never runs misses
 #'   `"body"`, and a loop that always exits early via `break`, `return()` or an
-#'   error misses `"exit"`.
+#'   error misses `"exit"`. For `for` loops, `break` is tracked statically in
+#'   the loop body (outside nested loops, functions, and base or `rlang`
+#'   quoting calls), so dynamic breaks such as `eval(quote(break))` are not
+#'   detected as early exits, and custom non-standard evaluation calls that
+#'   capture `break` without evaluating it may see the rewritten expression.
 #'
-#' `&&`, `||` and `repeat` loops have no branches, nor does compiled code.
+#' `&&`, `||`, `repeat` and `while (TRUE)` loops have no branches, nor does
+#' compiled code.
 #'
 #' If the line where an `if`, `switch()`, `for` or `while` starts is excluded,
 #' e.g. with `# nocov` (see [exclusions]), all its branches are excluded too.
@@ -86,7 +91,7 @@ trace_branches <- function(traced, x, src_ref, parent_functions) {
     as.character(x[[1L]]),
     "if" = trace_if(traced, src_ref, parent_functions),
     "switch" = trace_switch(traced, x, src_ref, parent_functions),
-    "while" = trace_while(traced, src_ref, parent_functions),
+    "while" = trace_while(traced, x, src_ref, parent_functions),
     "for" = trace_for(traced, src_ref, parent_functions),
     traced
   )
@@ -102,8 +107,12 @@ trace_if <- function(traced, src_ref, parent_functions) {
 
 # `while (cond) body` becomes `while (covr:::branch(key, cond)) body`, counting
 # `"body"` (1L) each time `cond` is truthy and `"exit"` (2L) when `cond` is
-# falsy (normal termination, not `break`, `return()` or an error).
-trace_while <- function(traced, src_ref, parent_functions) {
+# falsy (normal termination, not `break`, `return()` or an error). A literal
+# `while (TRUE)` loop has no unreachable `"exit"` branch, like `repeat`.
+trace_while <- function(traced, x, src_ref, parent_functions) {
+  if (isTRUE(x[[2L]])) {
+    return(traced)
+  }
   key <- new_branch(src_ref, parent_functions, c("body", "exit"))
   traced[[2L]] <- as.call(list(covr_call("branch"), key, traced[[2L]]))
   traced
@@ -112,73 +121,114 @@ trace_while <- function(traced, src_ref, parent_functions) {
 # `for (var in seq) body` counts `"body"` (1L) at the start of each iteration
 # and `"exit"` (2L) when the loop finishes its sequence without `break`,
 # `return()` or an error. Direct `break` calls in `body` (outside nested loops,
-# functions and base quoting calls) are rewritten to notify
-# `branch_for_break(key)` before breaking, keyed by the calling frame so nested
-# loops, recursion and `tryCatch(..., finally = ...)` do not collide.
-# `branch_for_exit(key)` returns `invisible(NULL)` like `for`.
+# functions and base/`rlang` quoting calls) are rewritten to notify
+# `branch_for_break(key)` before breaking, keyed by a weak reference to the
+# calling frame so nested loops, recursion and `tryCatch(..., finally = ...)` do
+# not collide and aborted breaks do not retain frames. When `body` contains a
+# `break`, completing an iteration or hitting `next` clears any stale break mark
+# from a `finally` handler that overrode `break` with `next` or an in-loop
+# restart. `branch_for_exit(key)` returns `invisible(NULL)` like `for`.
 trace_for <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("body", "exit"))
   rewritten <- rewrite_for_breaks(traced[[4L]], key)
-  traced[[4L]] <- call(
-    "{",
-    as.call(list(covr_call("branch_arm"), key, 1L)),
-    rewritten$expr
-  )
   exit_call <- as.call(list(covr_call("branch_for_exit"), key))
   if (rewritten$has_break) {
-    call(
+    enter_call <- as.call(list(covr_call("branch_for_enter"), key))
+    traced[[4L]] <- call(
       "{",
-      as.call(list(covr_call("branch_for_enter"), key)),
-      traced,
-      exit_call
+      as.call(list(covr_call("branch_arm"), key, 1L)),
+      rewritten$expr,
+      enter_call
     )
+    call("{", enter_call, traced, exit_call)
   } else {
+    traced[[4L]] <- call(
+      "{",
+      as.call(list(covr_call("branch_arm"), key, 1L)),
+      rewritten$expr
+    )
     call("{", traced, exit_call)
   }
 }
 
 rewrite_for_breaks <- function(x, key) {
   has_break <- FALSE
+  has_next <- FALSE
+  break_call <- as.call(list(covr_call("branch_for_break"), key))
+  clear_call <- as.call(list(covr_call("branch_for_enter"), key))
+
+  expr <- walk_for_body(
+    x,
+    on_break = function(e) {
+      has_break <<- TRUE
+      call("{", break_call, e)
+    },
+    on_next = function(e) {
+      has_next <<- TRUE
+      e
+    }
+  )
+  if (has_break && has_next) {
+    expr <- walk_for_body(
+      expr,
+      on_next = function(e) call("{", clear_call, e)
+    )
+  }
+  list(expr = expr, has_break = has_break)
+}
+
+walk_for_body <- function(x, on_break = NULL, on_next = NULL) {
   walk <- function(expr) {
     if (!is.call(expr)) {
       return(expr)
     }
     head <- expr[[1L]]
-    if (is.symbol(head)) {
-      name <- as.character(head)
-      if (name == "break" && length(expr) == 1L) {
-        has_break <<- TRUE
-        return(call(
-          "{",
-          as.call(list(covr_call("branch_for_break"), key)),
-          expr
-        ))
+    if (is.symbol(head) && length(expr) == 1L) {
+      sym <- as.character(head)
+      if (sym == "break" && !is.null(on_break)) {
+        return(on_break(expr))
       }
+      if (sym == "next" && !is.null(on_next)) {
+        return(on_next(expr))
+      }
+    }
+    base_name <- base_call_name(head)
+    if (!is.null(base_name)) {
       if (
-        name %in%
+        base_name %in%
           c(
             "while",
             "repeat",
             "function",
             "~",
             "quote",
-            "bquote",
             "substitute",
-            "expression"
+            "expression",
+            "alist"
           )
       ) {
         return(expr)
       }
-      if (name == "for") {
-        # A `break` in a nested `for`'s sequence expression targets the outer
-        # loop, whereas `break` in its body targets the nested `for`.
+      if (base_name == "for") {
+        # A `break` or `next` in a nested `for`'s sequence expression targets
+        # the outer loop, whereas one in its body targets the nested `for`.
         if (length(expr) >= 3L && !is_missing_arg(expr[[3L]])) {
           expr[3L] <- list(walk(expr[[3L]]))
         }
         return(expr)
       }
-    } else if (is_base_quoting_call(head)) {
-      return(expr)
+      if (base_name == "bquote") {
+        return(walk_bquote(expr, walk))
+      }
+    }
+    rlang_name <- pkg_call_name(head, "rlang")
+    if (!is.null(rlang_name)) {
+      if (rlang_name %in% c("expr", "exprs", "quo", "quos", "qq_show")) {
+        return(walk_rlang_defuse(expr, walk))
+      }
+      if (rlang_name %in% c("enquo", "enquos", "enexpr", "enexprs")) {
+        return(expr)
+      }
     }
     for (i in seq_along(expr)) {
       if (!is_missing_arg(expr[[i]])) {
@@ -187,17 +237,178 @@ rewrite_for_breaks <- function(x, key) {
     }
     expr
   }
-  list(expr = walk(x), has_break = has_break)
+  walk(x)
 }
 
-is_base_quoting_call <- function(head) {
-  is.call(head) &&
-    length(head) == 3L &&
-    identical(head[[1L]], as.symbol("::")) &&
-    identical(head[[2L]], as.symbol("base")) &&
-    is.symbol(head[[3L]]) &&
-    as.character(head[[3L]]) %in%
-      c("quote", "bquote", "substitute", "expression", "~")
+pkg_call_name <- function(head, pkg) {
+  if (
+    is.call(head) &&
+      length(head) == 3L &&
+      (identical(head[[1L]], as.symbol("::")) ||
+        identical(head[[1L]], as.symbol(":::"))) &&
+      identical(head[[2L]], as.symbol(pkg)) &&
+      is.symbol(head[[3L]])
+  ) {
+    as.character(head[[3L]])
+  }
+}
+
+base_call_name <- function(head) {
+  if (is.symbol(head)) {
+    as.character(head)
+  } else {
+    pkg_call_name(head, "base")
+  }
+}
+
+# Match the arguments of `bquote(expr, where = parent.frame(), splice = FALSE)`
+# without mutating or reordering the call.
+match_bquote_args <- function(expr) {
+  n <- length(expr)
+  if (n < 2L) {
+    return(NULL)
+  }
+  nms <- names(expr)
+  if (is.null(nms)) {
+    nms <- character(n)
+  }
+  formals <- c("expr", "where", "splice")
+  matched <- integer(3L)
+  used <- rep(FALSE, n)
+  used[[1L]] <- TRUE
+
+  for (i in 2L:n) {
+    nm <- nms[[i]]
+    if (nzchar(nm)) {
+      m <- match(nm, formals)
+      if (!is.na(m)) {
+        if (matched[[m]] != 0L) {
+          return(NULL)
+        }
+        matched[[m]] <- i
+        used[[i]] <- TRUE
+      }
+    }
+  }
+  unmatched <- which(matched == 0L)
+  for (i in which(!used & nzchar(nms))) {
+    m <- pmatch(nms[[i]], formals[unmatched])
+    if (is.na(m)) {
+      return(NULL)
+    }
+    matched[[unmatched[[m]]]] <- i
+    unmatched <- unmatched[-m]
+    used[[i]] <- TRUE
+  }
+  for (i in which(!used)) {
+    if (length(unmatched) == 0L) {
+      return(NULL)
+    }
+    matched[[unmatched[[1L]]]] <- i
+    unmatched <- unmatched[-1L]
+  }
+  list(
+    expr_idx = if (matched[[1L]] != 0L) matched[[1L]],
+    splice_idx = if (matched[[3L]] != 0L) matched[[3L]]
+  )
+}
+
+walk_bquote <- function(expr, walk) {
+  args <- match_bquote_args(expr)
+  if (is.null(args)) {
+    return(expr)
+  }
+  splice <- !is.null(args$splice_idx) && isTRUE(expr[[args$splice_idx]])
+  walk_quoted <- function(e, in_call = FALSE) {
+    if (!is.null(e) && is.pairlist(e)) {
+      out <- as.list(e)
+      for (i in seq_along(out)) {
+        if (!is_missing_arg(out[[i]])) {
+          out[i] <- list(walk_quoted(out[[i]], in_call = FALSE))
+        }
+      }
+      return(as.pairlist(out))
+    }
+    if (!is.call(e)) {
+      return(e)
+    }
+    if (is.symbol(e[[1L]])) {
+      op <- as.character(e[[1L]])
+      if (op == "." || (splice && in_call && op == "..")) {
+        if (length(e) >= 2L && !is_missing_arg(e[[2L]])) {
+          e[2L] <- list(walk(e[[2L]]))
+        }
+        return(e)
+      }
+    }
+    for (i in seq_along(e)) {
+      if (!is_missing_arg(e[[i]])) {
+        e[i] <- list(walk_quoted(e[[i]], in_call = TRUE))
+      }
+    }
+    e
+  }
+  for (i in seq_along(expr)[-1L]) {
+    if (is_missing_arg(expr[[i]])) {
+      next
+    }
+    if (identical(i, args$expr_idx)) {
+      expr[i] <- list(walk_quoted(expr[[i]], in_call = FALSE))
+    } else {
+      expr[i] <- list(walk(expr[[i]]))
+    }
+  }
+  expr
+}
+
+walk_rlang_defuse <- function(expr, walk) {
+  walk_quoted <- function(e) {
+    if (!is.null(e) && is.pairlist(e)) {
+      out <- as.list(e)
+      for (i in seq_along(out)) {
+        if (!is_missing_arg(out[[i]])) {
+          out[i] <- list(walk_quoted(out[[i]]))
+        }
+      }
+      return(as.pairlist(out))
+    }
+    if (!is.call(e)) {
+      return(e)
+    }
+    if (
+      length(e) == 2L &&
+        identical(e[[1L]], as.symbol("!")) &&
+        is.call(e[[2L]]) &&
+        length(e[[2L]]) == 2L &&
+        identical(e[[2L]][[1L]], as.symbol("!"))
+    ) {
+      inner <- e[[2L]][[2L]]
+      if (
+        is.call(inner) &&
+          length(inner) == 2L &&
+          identical(inner[[1L]], as.symbol("!"))
+      ) {
+        if (!is_missing_arg(inner[[2L]])) {
+          e[[2L]][[2L]][2L] <- list(walk(inner[[2L]]))
+        }
+      } else if (!is_missing_arg(inner)) {
+        e[[2L]][2L] <- list(walk(inner))
+      }
+      return(e)
+    }
+    for (i in seq_along(e)) {
+      if (!is_missing_arg(e[[i]])) {
+        e[i] <- list(walk_quoted(e[[i]]))
+      }
+    }
+    e
+  }
+  for (i in seq_along(expr)[-1L]) {
+    if (!is_missing_arg(expr[[i]])) {
+      expr[i] <- list(walk_quoted(expr[[i]]))
+    }
+  }
+  expr
 }
 
 # Each arm of a `switch()` counts its branch before it is evaluated. Arms that
@@ -339,7 +550,13 @@ branch_index <- function(cond) {
 }
 
 branch_arm <- function(key, i) {
-  record_branch(key, i)
+  branches <- .counters$branches
+  entry <- branches[[key]]
+  if (!is.null(entry)) {
+    entry$value[[i]] <- entry$value[[i]] + 1
+    branches[[key]] <- entry
+  }
+  invisible()
 }
 
 consume_for_break <- function(key, frame) {
@@ -347,54 +564,106 @@ consume_for_break <- function(key, frame) {
   if (is.null(for_breaks)) {
     return(FALSE)
   }
-  envs <- for_breaks[[key]]
-  if (is.null(envs)) {
+  entry <- for_breaks[[key]]
+  if (is.null(entry)) {
     return(FALSE)
   }
-  hit <- vlapply(envs, identical, frame)
-  if (!any(hit)) {
+  id <- address(frame)
+  ref <- entry[[id]]
+  if (is.null(ref)) {
     return(FALSE)
   }
-  keep <- !hit
-  if (any(keep)) {
-    for_breaks[[key]] <- envs[keep]
-  } else {
+  rm(list = id, envir = entry)
+  if (length(entry) == 0L) {
     rm(list = key, envir = for_breaks)
   }
-  TRUE
+  identical(weakref_key(ref), frame)
+}
+
+cleanup_for_break_frame <- function(frame) {
+  frames <- the$for_break_frames
+  if (is.null(frames)) {
+    return(invisible())
+  }
+  id <- address(frame)
+  info <- frames[[id]]
+  if (is.null(info)) {
+    return(invisible())
+  }
+  rm(list = id, envir = frames)
+  for_breaks <- the$for_breaks
+  for (key in info$keys) {
+    entry <- for_breaks[[key]]
+    if (!is.null(entry) && !is.null(entry[[id]])) {
+      rm(list = id, envir = entry)
+      if (length(entry) == 0L) {
+        rm(list = key, envir = for_breaks)
+      }
+    }
+  }
+  invisible()
 }
 
 branch_for_enter <- function(key) {
-  consume_for_break(key, parent.frame())
+  for_breaks <- the$for_breaks
+  if (!is.null(for_breaks) && !is.null(for_breaks[[key]])) {
+    consume_for_break(key, parent.frame())
+  }
   invisible()
 }
 
 branch_for_break <- function(key) {
+  frame <- parent.frame()
+  id <- address(frame)
   if (is.null(the$for_breaks)) {
-    the$for_breaks <- new.env(parent = emptyenv())
+    the$for_breaks <- new.env(hash = TRUE, parent = emptyenv())
   }
-  the$for_breaks[[key]] <- c(list(parent.frame()), the$for_breaks[[key]])
+  entry <- the$for_breaks[[key]]
+  if (is.null(entry)) {
+    entry <- new.env(hash = TRUE, parent = emptyenv())
+    the$for_breaks[[key]] <- entry
+  }
+  ref <- weakref(frame)
+  entry[[id]] <- ref
+
+  if (is.null(the$for_break_frames)) {
+    the$for_break_frames <- new.env(hash = TRUE, parent = emptyenv())
+  }
+  info <- the$for_break_frames[[id]]
+  if (is.null(info) || !identical(weakref_key(info$ref), frame)) {
+    the$for_break_frames[[id]] <- list(ref = ref, keys = key)
+    reg.finalizer(frame, cleanup_for_break_frame)
+  } else if (!(key %in% info$keys)) {
+    info$keys <- c(info$keys, key)
+    the$for_break_frames[[id]] <- info
+  }
   invisible()
 }
 
 branch_for_exit <- function(key) {
   if (!consume_for_break(key, parent.frame())) {
-    record_branch(key, 2L)
+    branches <- .counters$branches
+    entry <- branches[[key]]
+    if (!is.null(entry)) {
+      entry$value[[2L]] <- entry$value[[2L]] + 1
+      branches[[key]] <- entry
+    }
   }
   invisible(NULL)
 }
 
 clear_for_breaks <- function(scope = NULL) {
+  if (is.null(scope)) {
+    the$for_breaks <- NULL
+    the$for_break_frames <- NULL
+    return(invisible())
+  }
   for_breaks <- the$for_breaks
   if (is.null(for_breaks)) {
     return(invisible())
   }
-  if (is.null(scope)) {
-    the$for_breaks <- NULL
-  } else {
-    keys <- ls(for_breaks, all.names = TRUE)
-    rm(envir = for_breaks, list = keys[in_scope(keys, scope)])
-  }
+  keys <- ls(for_breaks, all.names = TRUE)
+  rm(envir = for_breaks, list = keys[in_scope(keys, scope)])
   invisible()
 }
 
