@@ -1,3 +1,5 @@
+# covr (development version)
+
 # covr 4.1.0
 
 covr can now measure the coverage of several packages together (e.g. the
