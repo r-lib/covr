@@ -2,6 +2,8 @@
 
 ## covr 4.1.0
 
+CRAN release: 2026-12-01
+
 covr can now measure the coverage of several packages together (e.g. the
 packages of a monorepo), of installed packages whose code is run by
 something other than covr (e.g. a build system), and of base R itself.
