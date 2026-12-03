@@ -2,39 +2,30 @@
 
 ## covr (development version)
 
-- Code that pipes into a `_` placeholder no longer stops a package from
-  being instrumented on R \>= 4.3 when the pipe has a conditional in it,
-  e.g. `lapply(x, function(i) if (i) 1 else 2) |> _[[1]]`, which left
-  the whole package with zero coverage.
-  [`switch()`](https://rdrr.io/r/base/switch.html) branches are no
-  longer attributed to the wrong lines when the pipe uses a named
-  placeholder, e.g. `x |> switch(EXPR = _, a = 1, b = 2)`
-  ([@chenyangsu](https://github.com/chenyangsu),
-  [\#795](https://github.com/r-lib/covr/issues/795)).
+## covr 4.1.0
+
+CRAN release: 2026-12-01
+
+covr can now measure the coverage of several packages together (e.g. the
+packages of a monorepo), of installed packages whose code is run by
+something other than covr (e.g. a build system), and of base R itself.
+This release also fixes the test failure and the NOTE in CRAN’s checks
+of covr 4.0.0.
+
+### Breaking changes
+
+- The environment variable that overrides where instrumented packages
+  save their trace files is now `COVR_TRACE_DIR`; `COVERAGE_DIR` is no
+  longer read, as it collides with the variable Bazel sets for
+  `bazel coverage`
+  ([@MichaelChirico](https://github.com/MichaelChirico),
+  [\#790](https://github.com/r-lib/covr/issues/790)).
 
 - Conditionals nested in subsets and extractions,
   e.g. `x[if (i) 1 else 2]` or `(if (i) a else b)$c`, now get their own
   counters.
 
-- [`instrument_base_r()`](https://covr.r-lib.org/dev/reference/instrument_base_r.md)
-  byte-compiles the S4, R6 and other methods it instruments, and no
-  longer leaves state that made the next
-  [`file_coverage()`](https://covr.r-lib.org/dev/reference/file_coverage.md)
-  or
-  [`code_coverage()`](https://covr.r-lib.org/dev/reference/code_coverage.md)
-  in the session warn that coverage was already being measured
-  ([\#783](https://github.com/r-lib/covr/issues/783)).
-
-- [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
-  counts the code of a package that is unloaded and loaded again
-  correctly: the counts from before it was loaded again were lost, and
-  those from after were counted twice or more
-  ([\#783](https://github.com/r-lib/covr/issues/783)).
-
-- A relative `COVR_TRACE_DIR` is relative to the working directory when
-  the instrumented package loads, so its trace isn’t lost if the process
-  changes directory before it exits
-  ([\#783](https://github.com/r-lib/covr/issues/783)).
+### New features
 
 - [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
   measures several packages together when `path` has several paths,
@@ -74,12 +65,37 @@
   lists the functions that are not instrumented by default, as R’s own
   checks inspect their code.
 
-- The environment variable that overrides where instrumented packages
-  save their trace files is now `COVR_TRACE_DIR`; `COVERAGE_DIR` is no
-  longer read, as it collides with the variable Bazel sets for
-  `bazel coverage`
-  ([@MichaelChirico](https://github.com/MichaelChirico),
-  [\#790](https://github.com/r-lib/covr/issues/790)).
+### Bug fixes and minor improvements
+
+- Code that pipes into a `_` placeholder no longer stops a package from
+  being instrumented on R \>= 4.3 when the pipe has a conditional in it,
+  e.g. `lapply(x, function(i) if (i) 1 else 2) |> _[[1]]`, which left
+  the whole package with zero coverage.
+  [`switch()`](https://rdrr.io/r/base/switch.html) branches are no
+  longer attributed to the wrong lines when the pipe uses a named
+  placeholder, e.g. `x |> switch(EXPR = _, a = 1, b = 2)`
+  ([@chenyangsu](https://github.com/chenyangsu),
+  [\#795](https://github.com/r-lib/covr/issues/795)).
+
+- [`instrument_base_r()`](https://covr.r-lib.org/dev/reference/instrument_base_r.md)
+  byte-compiles the S4, R6 and other methods it instruments, and no
+  longer leaves state that made the next
+  [`file_coverage()`](https://covr.r-lib.org/dev/reference/file_coverage.md)
+  or
+  [`code_coverage()`](https://covr.r-lib.org/dev/reference/code_coverage.md)
+  in the session warn that coverage was already being measured
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
+  counts the code of a package that is unloaded and loaded again
+  correctly: the counts from before it was loaded again were lost, and
+  those from after were counted twice or more
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
+
+- A relative `COVR_TRACE_DIR` is relative to the working directory when
+  the instrumented package loads, so its trace isn’t lost if the process
+  changes directory before it exits
+  ([\#783](https://github.com/r-lib/covr/issues/783)).
 
 - [`with_coverage()`](https://covr.r-lib.org/dev/reference/with_coverage.md),
   [`file_coverage()`](https://covr.r-lib.org/dev/reference/file_coverage.md),
@@ -213,10 +229,6 @@
   rather than all as the call that started coverage. On Windows, the
   calls recorded for tests now start at the test rather than at the top
   of the call stack, as on other platforms.
-
-## covr 4.0.0
-
-CRAN release: 2026-11-16
 
 This is a major release. It changes how coverage is counted in several
 places, which can lower the coverage covr reports for the same tests;
