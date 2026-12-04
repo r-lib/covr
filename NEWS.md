@@ -156,6 +156,7 @@ fixes the test failure and the NOTE in CRAN's checks of covr 4.0.0.
   now start at the test rather than at the top of the call stack, as on other
   platforms.
 
+# covr 4.0.0
 
 This is a major release. It changes how coverage is counted in several places,
 which can lower the coverage covr reports for the same tests; see "Changes to
