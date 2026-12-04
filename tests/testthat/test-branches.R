@@ -19,11 +19,13 @@ test_that("instrumentation is unchanged without branch coverage", {
     fixed = TRUE
   )
   loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
-  expect_match(loops_code, paste0(pkg, ":::branch_for_enter("), fixed = TRUE)
-  expect_match(loops_code, paste0(pkg, ":::branch_for_body("), fixed = TRUE)
-  expect_match(loops_code, paste0(pkg, ":::branch_for_break("), fixed = TRUE)
-  expect_match(loops_code, paste0(pkg, ":::branch_for_exit("), fixed = TRUE)
-  expect_match(loops_code, paste0("while (", pkg, ":::branch("), fixed = TRUE)
+  expect_match(loops_code, paste0(pkg, ":::count_invisible("), fixed = TRUE)
+  expect_match(loops_code, "\\r-2\")", fixed = TRUE)
+  expect_match(
+    loops_code,
+    paste0("while (.Call(", pkg, ":::covr_branch, "),
+    fixed = TRUE
+  )
 })
 
 test_that("the branches of `if` are counted, including an implicit `else`", {

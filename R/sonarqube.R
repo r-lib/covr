@@ -11,10 +11,9 @@
 #'
 #' Branches are only reported if they were measured with
 #' `options(covr.branch_coverage = TRUE)` (see [covr.branch_coverage]). A line
-#' where an `if`, `switch()`, `for` or `while` starts then also has
-#' `branchesToCover`, the number of branches of the `if`, `switch()`, `for` and
-#' `while` calls on the line, and `coveredBranches`, how many of them were
-#' taken.
+#' where a decision starts then also has `branchesToCover`, the number of
+#' branches of the decisions on the line, and `coveredBranches`, how many of
+#' them were taken.
 #'
 #' This functionality requires the xml2 package be installed.
 #' @param x the coverage object returned from [package_coverage()]

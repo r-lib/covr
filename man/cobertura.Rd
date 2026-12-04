@@ -27,11 +27,10 @@ is reported.
 \details{
 Branch rates are only reported if branches were measured with
 \code{options(covr.branch_coverage = TRUE)} (see \link{covr.branch_coverage}),
-otherwise they are zero. Each line where an \code{if}, \code{switch()}, \code{for} or
-\code{while} starts then has \code{branch="true"} and a \code{condition-coverage} such as
-\code{"50\% (1/2)"}, the percentage and number of the branches of the \code{if},
-\code{switch()}, \code{for} and \code{while} calls on the line that were taken. The branch
-rate of code without branches is one.
+otherwise they are zero. Each line where a decision starts then has
+\code{branch="true"} and a \code{condition-coverage} such as \code{"50\% (1/2)"}, the
+percentage and number of the branches of the decisions on the line that were
+taken. The branch rate of code without branches is one.
 
 \emph{Note}: This functionality requires the xml2 package be installed.
 }

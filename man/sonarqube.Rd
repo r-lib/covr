@@ -34,10 +34,9 @@ all its code was run, as in \code{\link[=report]{report()}} and \code{\link[=per
 
 Branches are only reported if they were measured with
 \code{options(covr.branch_coverage = TRUE)} (see \link{covr.branch_coverage}). A line
-where an \code{if}, \code{switch()}, \code{for} or \code{while} starts then also has
-\code{branchesToCover}, the number of branches of the \code{if}, \code{switch()}, \code{for} and
-\code{while} calls on the line, and \code{coveredBranches}, how many of them were
-taken.
+where a decision starts then also has \code{branchesToCover}, the number of
+branches of the decisions on the line, and \code{coveredBranches}, how many of
+them were taken.
 
 This functionality requires the xml2 package be installed.
 }

@@ -34,10 +34,10 @@ no function names, so it is left out.
 
 With \code{by = "branch"} it has one row for each branch measured with
 \code{options(covr.branch_coverage = TRUE)} (see \link{covr.branch_coverage}), and
-the columns \code{filename}, \code{functions}, \code{line} and \code{column} (where the \code{if},
-\code{switch()}, \code{for} or \code{while} starts), \code{branch} (the index of the branch in
-its decision), \code{label} and \code{value}, the number of times the branch was
-taken. It has no rows if branch coverage wasn't measured.
+the columns \code{filename}, \code{functions}, \code{line} and \code{column} (where the
+decision starts), \code{branch} (the index of the branch in its decision),
+\code{label} and \code{value}, the number of times the branch was taken. It has no
+rows if branch coverage wasn't measured.
 }
 \description{
 Tally coverage by line, expression, function or branch
