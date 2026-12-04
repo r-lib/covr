@@ -32,10 +32,10 @@ function's count is the largest count of any of its expressions.
 
 Branches are only recorded if they were measured with
 \code{options(covr.branch_coverage = TRUE)} (see \link{covr.branch_coverage}). Each
-branch gets a \code{BRDA} record on the line where its \code{if}, \code{switch()}, \code{for} or
-\code{while} starts, numbered from zero within each decision. Its count is \code{-} if
-the decision never ran. \code{BRF} and \code{BRH} give the number of
-branches and the number of branches taken.
+branch gets a \code{BRDA} record on the line where its decision starts, numbered
+from zero within each decision. Its count is \code{-} if the decision never ran.
+\code{BRF} and \code{BRH} give the number of branches and the number of branches
+taken.
 
 Source file paths (\code{SF}) are written as covr reports them, for a package
 relative to the package root, and for several packages relative to the

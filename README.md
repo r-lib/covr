@@ -64,10 +64,10 @@ report()
 ```
 
 With `options(covr.branch_coverage = TRUE)` set before measuring coverage,
-covr also records which branches of each `if`, `switch()`, `for` and `while`
-were taken, and the report shows them: the number of branches taken on each
-line, lines with a branch that was never taken as partly covered, and the
-percentage of branches taken in each file. See `?covr.branch_coverage`.
+covr also records which branches of each decision (such as `if`) were taken,
+and the report shows them: the number of branches taken on each line, lines
+with a branch that was never taken as partly covered, and the percentage of
+branches taken in each file. See `?covr.branch_coverage`.
 
 ```r
 options(covr.branch_coverage = TRUE)

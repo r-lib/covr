@@ -60,10 +60,10 @@ coverage_level <- function(percent) {
 #'
 #'   With `by = "branch"` it has one row for each branch measured with
 #'   `options(covr.branch_coverage = TRUE)` (see [covr.branch_coverage]), and
-#'   the columns `filename`, `functions`, `line` and `column` (where the `if`,
-#'   `switch()`, `for` or `while` starts), `branch` (the index of the branch in
-#'   its decision), `label` and `value`, the number of times the branch was
-#'   taken. It has no rows if branch coverage wasn't measured.
+#'   the columns `filename`, `functions`, `line` and `column` (where the
+#'   decision starts), `branch` (the index of the branch in its decision),
+#'   `label` and `value`, the number of times the branch was taken. It has no
+#'   rows if branch coverage wasn't measured.
 #' @examples
 #' cov <- code_coverage(
 #'   "f <- function(x) {\n  if (x) 'yes' else 'no'\n}\ng <- function() 1",
@@ -424,10 +424,9 @@ zero_coverage <- function(x, ...) {
 #'
 #'   If branch coverage was measured (see [covr.branch_coverage]), the missed
 #'   branches of each file or function are also listed, as `missed branches 12
-#'   FALSE, 30 b`: the line of the `if`, `switch()`, `for` or `while` and the
-#'   label of the branch that was not taken. Only `if`, `switch()`, `for` and
-#'   `while` calls that were evaluated are listed; the others are covered by
-#'   the missed lines.
+#'   FALSE, 30 b`: the line where the decision starts and the label of the
+#'   branch that was not taken. Only decisions that were evaluated are listed;
+#'   the others are covered by the missed lines.
 #'
 #' @section Branches:
 #' If branch coverage was measured (see [covr.branch_coverage]), the

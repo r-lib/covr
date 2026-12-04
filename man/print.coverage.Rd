@@ -31,10 +31,9 @@ run, or that has no coverage data, such as the line a function is defined
 on, ends the range. Only used with \code{by = "line"}, and ignored otherwise.
 
 If branch coverage was measured (see \link{covr.branch_coverage}), the missed
-branches of each file or function are also listed, as \verb{missed branches 12 FALSE, 30 b}: the line of the \code{if}, \code{switch()}, \code{for} or \code{while} and the
-label of the branch that was not taken. Only \code{if}, \code{switch()}, \code{for} and
-\code{while} calls that were evaluated are listed; the others are covered by
-the missed lines.}
+branches of each file or function are also listed, as \verb{missed branches 12 FALSE, 30 b}: the line where the decision starts and the label of the
+branch that was not taken. Only decisions that were evaluated are listed;
+the others are covered by the missed lines.}
 
 \item{...}{additional arguments ignored}
 }

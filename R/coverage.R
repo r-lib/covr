@@ -47,8 +47,8 @@
 #' `tests` attribute with the test calls, see [covr.record_tests].
 #'
 #' With `options(covr.branch_coverage = TRUE)`, coverage objects also have a
-#' `branches` attribute with the branches of each `if`, `switch()`, `for` and
-#' `while`, see [covr.branch_coverage].
+#' `branches` attribute with the branches of each decision, see
+#' [covr.branch_coverage].
 #'
 #' @examples
 #' cov <- code_coverage("add <- function(x, y) { x + y }", "add(1, 2)")

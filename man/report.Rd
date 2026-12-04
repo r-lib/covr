@@ -30,13 +30,13 @@ document, use \code{\link[=report_html]{report_html()}} instead.
 
 If branch coverage was measured with \code{options(covr.branch_coverage = TRUE)}
 (see \link{covr.branch_coverage}), the report also shows the branches of each
-\code{if}, \code{switch()}, \code{for} and \code{while}. The title has the percentage of branches
-taken after the line coverage, and the list of files has a "Branches" column
-with the percentage of the branches of each file that were taken. In the
-source, a line with branches has the number of its branches taken out of the
-total, e.g. \code{1/2}; hovering over it or focusing it shows the label and count
-of each branch. A line with a branch that wasn't taken is shown as partly
-covered, unless its decision never ran, which leaves it missed.
+decision. The title has the percentage of branches taken after the line
+coverage, and the list of files has a "Branches" column with the percentage
+of the branches of each file that were taken. In the source, a line with
+branches has the number of its branches taken out of the total, e.g. \code{1/2};
+hovering over it or focusing it shows the label and count of each branch. A
+line with a branch that wasn't taken is shown as partly covered, unless its
+decision never ran, which leaves it missed.
 }
 
 \section{Colors}{

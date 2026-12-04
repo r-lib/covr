@@ -52,10 +52,9 @@ Non-adjacent chunks are separated by \code{...}.
 
 If branch coverage was measured (see \link{covr.branch_coverage}), lines with a
 branch that was not taken are also shown by default, followed by
-\verb{<- not taken:} and the labels of their missed branches. Only \code{if},
-\code{switch()}, \code{for} and \code{while} calls that were evaluated count; the others
-are covered by the missed lines. Such a line keeps
-its count if it was run.
+\verb{<- not taken:} and the labels of their missed branches. Only decisions that
+were evaluated count; the others are covered by the missed lines. Such a
+line keeps its count if it was run.
 }
 \examples{
 source <- "
