@@ -39,10 +39,10 @@ cov <- code_coverage(
   "f(TRUE)"
 )
 zero_coverage(cov)
-#>                               filename functions line value
-#> 1 /tmp/RtmprnmlB7/source.R1cb560f876c7         f    2     0
-#> 2 /tmp/RtmprnmlB7/source.R1cb560f876c7         g    4     0
+#>                              filename functions line value
+#> 1 /tmp/RtmpNSDYtQ/source.R1cc961f0567         f    2     0
+#> 2 /tmp/RtmpNSDYtQ/source.R1cc961f0567         g    4     0
 zero_coverage(cov, by = "function")
-#>                               filename functions first_line last_line value
-#> 2 /tmp/RtmprnmlB7/source.R1cb560f876c7         g          4         4     0
+#>                              filename functions first_line last_line value
+#> 2 /tmp/RtmpNSDYtQ/source.R1cc961f0567         g          4         4     0
 ```

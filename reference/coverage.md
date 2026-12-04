@@ -87,14 +87,14 @@ a `branches` attribute with the branches of each `if` and
 cov <- code_coverage("add <- function(x, y) { x + y }", "add(1, 2)")
 cov
 #> Coverage: 100.00%
-#> /tmp/RtmprnmlB7/source.R1cb521d7908f: 100.00%
+#> /tmp/RtmpNSDYtQ/source.R1cc964287459: 100.00%
 as.data.frame(cov)
 #>                               filename functions first_line first_byte
-#> 1 /tmp/RtmprnmlB7/source.R1cb521d7908f       add          1         25
+#> 1 /tmp/RtmpNSDYtQ/source.R1cc964287459       add          1         25
 #>   last_line last_byte first_column last_column first_parsed last_parsed value
 #> 1         1        29           25          29            1           1     1
 names(cov)
-#> [1] "source.R1cb521d7908f:1:25:1:29:25:29:1:1"
+#> [1] "source.R1cc964287459:1:25:1:29:25:29:1:1"
 cov[[1]]$value
 #> [1] 1
 ```
