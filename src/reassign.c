@@ -579,6 +579,9 @@ extern SEXP covr_strip_envs(SEXP);
 extern SEXP covr_same_ignoring_envs(SEXP, SEXP);
 extern SEXP covr_counter_add(SEXP);
 extern SEXP covr_count(SEXP);
+extern SEXP covr_branch(SEXP, SEXP);
+extern SEXP covr_switch(SEXP, SEXP, SEXP);
+extern SEXP covr_set_fallbacks(SEXP, SEXP);
 extern SEXP covr_count_auto(SEXP);
 extern SEXP covr_counter_take(SEXP);
 extern SEXP covr_counter_reset(SEXP);
@@ -596,6 +599,9 @@ static const R_CallMethodDef CallEntries[] = {
     {"covr_same_ignoring_envs", (DL_FUNC)&covr_same_ignoring_envs, 2},
     {"covr_counter_add", (DL_FUNC)&covr_counter_add, 1},
     {"covr_count", (DL_FUNC)&covr_count, 1},
+    {"covr_branch", (DL_FUNC)&covr_branch, 2},
+    {"covr_switch", (DL_FUNC)&covr_switch, 3},
+    {"covr_set_fallbacks", (DL_FUNC)&covr_set_fallbacks, 2},
     {"covr_count_auto", (DL_FUNC)&covr_count_auto, 1},
     {"covr_counter_take", (DL_FUNC)&covr_counter_take, 1},
     {"covr_counter_reset", (DL_FUNC)&covr_counter_reset, 1},
