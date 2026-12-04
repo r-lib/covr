@@ -66,6 +66,7 @@ test_that("branch coverage of the saved code survives loading the package again"
         "unloadNamespace('TestInstrument')",
         "loadNamespace('TestInstrument')",
         "TestInstrument::g(2)",
+        "covr:::sync_counts()",
         "counts <- vapply(as.list(covr:::.counters$branches), function(x) sum(x$value), numeric(1))",
         "stopifnot(length(counts) > 1, any(counts > 0))"
       )

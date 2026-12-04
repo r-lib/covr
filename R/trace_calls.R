@@ -20,29 +20,15 @@ trace_calls <- function(
   # Construct the calls by hand to avoid a NOTE from R CMD check
   record_tests <- isTRUE(getOption("covr.record_tests", FALSE))
   count <- function(key, val) {
-    count_call <- if (record_tests) {
+    counter <- if (record_tests) {
       as.call(list(
         call(":::", as.symbol("covr"), as.symbol("count_and_record")),
         key
       ))
     } else {
-      # The `.Call` symbol rather than the `.Call` primitive itself: code that
-      # walks the calls of a function and treats each function it finds as
-      # having a body and an environment, as callr does to remove the source
-      # references of a function it sends to another process, fails on a
-      # primitive. `base::.Call` is slower to look up in every count, so it is
-      # only used where a `.Call` function would mask the primitive (see
-      # `dot_call()`). Keys are strings, so traced functions can be saved,
-      # e.g. in the lazy-load database of an instrumented package. In a
-      # process where the key isn't registered, e.g. one that a traced
-      # function was sent to, the call runs but doesn't count.
-      as.call(list(
-        the$count_call %||% the$dot_call %||% as.symbol(".Call"),
-        count_routine(),
-        key
-      ))
+      count_call(key)
     }
-    call("if", TRUE, call("{", count_call, val))
+    call("if", TRUE, call("{", counter, val))
   }
 
   if (is.null(parent_functions)) {
@@ -207,6 +193,25 @@ count_routine <- function() {
   the$count_routine %||% call(":::", as.symbol("covr"), as.symbol("covr_count"))
 }
 
+# A call counting `key` with `covr_count()`.
+#
+# The `.Call` symbol rather than the `.Call` primitive itself: code that walks
+# the calls of a function and treats each function it finds as having a body
+# and an environment, as callr does to remove the source references of a
+# function it sends to another process, fails on a primitive. `base::.Call` is
+# slower to look up in every count, so it is only used where a `.Call`
+# function would mask the primitive (see `dot_call()`). Keys are strings, so
+# traced functions can be saved, e.g. in the lazy-load database of an
+# instrumented package. In a process where the key isn't registered, e.g. one
+# that a traced function was sent to, the call runs but doesn't count.
+count_call <- function(key) {
+  as.call(list(
+    the$count_call %||% the$dot_call %||% as.symbol(".Call"),
+    count_routine(),
+    key
+  ))
+}
+
 # Make `covr_count()` count the evaluations of `key` (see src/count.c). A key
 # keeps its count for the life of the process, also after `clear_counters()`,
 # so instrumented functions always count into their own trace.
@@ -220,6 +225,13 @@ sync_counts <- function() {
   # Not those of base R, which saves its own (see `instrument_base_r()`)
   counts <- .Call(covr_counter_take, FALSE)
   keys <- names(counts)
+  # The arms of decisions counted in C (see `arm_count()`)
+  arm <- grepl("\r", keys, fixed = TRUE)
+  if (any(arm)) {
+    add_arm_counts(counts[arm])
+    counts <- counts[!arm]
+    keys <- keys[!arm]
+  }
   # By position, as looking up each count by name takes quadratic time
   for (i in seq_along(counts)) {
     key <- keys[[i]]
@@ -340,7 +352,6 @@ clear_counters <- function(scope = NULL) {
       keys <- ls(branches, all.names = TRUE)
       rm(envir = branches, list = keys[in_scope(keys, scope)])
     }
-    clear_for_breaks(scope)
     # Without other traces there is nothing to keep, so clear it all, as this
     # also drops the recorded tests.
     if (
@@ -349,7 +360,6 @@ clear_counters <- function(scope = NULL) {
       return(invisible())
     }
   }
-  clear_for_breaks()
   .Call(covr_counter_reset, FALSE)
   rm(envir = .counters, list = ls(envir = .counters, all.names = TRUE))
   rm(envir = .current_test, list = ls(envir = .current_test))

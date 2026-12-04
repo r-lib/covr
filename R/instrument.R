@@ -499,6 +499,14 @@ add_saved_counters <- function(saved) {
       branches[[key]] <- saved_branches[[key]]
     }
   }
+  # The arms of decisions counted in C (see `arm_count()`)
+  branches <- .counters$branches
+  if (is.environment(branches)) {
+    keys <- ls(branches, all.names = TRUE)
+    register_count(unlist(lapply(keys, function(key) {
+      arm_keys(key, length(branches[[key]]$value))
+    })))
+  }
   register_count(names(counters)[
     !vapply(counters, function(x) is.null(x$value), logical(1))
   ])

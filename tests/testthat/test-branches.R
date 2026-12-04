@@ -15,7 +15,7 @@ test_that("instrumentation is unchanged without branch coverage", {
   traced <- traced_fixture_bodies()
   expect_match(
     paste(deparse(traced$f_if), collapse = "\n"),
-    paste0(pkg, ":::branch("),
+    paste0("if (.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
   loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
@@ -376,6 +376,9 @@ test_that("the branches of `while` are counted", {
     "}",
     "f_unreached <- function(n) {",
     "  while (n > 0) n <- n - 1",
+    "}",
+    "f_cond_break <- function(n) {",
+    "  while ({ if (n == 1) break; n > 0 }) n <- n - 1",
     "}"
   )
   cov <- branch_coverage(
@@ -386,6 +389,7 @@ test_that("the branches of `while` are counted", {
       "f_break(3)",
       "f_return(2)",
       "tryCatch(f_error(1), error = function(e) NULL)",
+      "f_cond_break(3)",
       sep = "; "
     )
   )
@@ -394,12 +398,20 @@ test_that("the branches of `while` are counted", {
   expect_equal(
     loops$functions,
     rep(
-      c("f_normal", "f_skip", "f_break", "f_return", "f_error", "f_unreached"),
+      c(
+        "f_normal",
+        "f_skip",
+        "f_break",
+        "f_return",
+        "f_error",
+        "f_unreached",
+        "f_cond_break"
+      ),
       each = 2L
     )
   )
-  expect_equal(loops$label, rep(c("body", "exit"), 6L))
-  expect_equal(loops$value, c(3, 1, 0, 1, 2, 0, 1, 0, 1, 0, 0, 0))
+  expect_equal(loops$label, rep(c("body", "exit"), 7L))
+  expect_equal(loops$value, c(3, 1, 0, 1, 2, 0, 1, 0, 1, 0, 0, 0, 2, 0))
 })
 
 test_that("conditions `while` rejects signal the same conditions and aren't counted", {
@@ -667,11 +679,12 @@ test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {
   fr <- loops[loops$functions == "f_recurse", ]
   expect_equal(fr$value, c(5, 1))
 
-  # f_aborted_break: outer for (2, 1); inner for round 1 aborts during break's
-  # finally (+1 body, +0 exit), round 2 clears stale mark and finishes (+2, +1)
+  # f_aborted_break: outer for (2, 1); the inner for of round 1 is aborted by
+  # an error in the `finally` of its `break`, which takes back an `"exit"`
+  # that is never counted, so the one of round 2 is lost (+3, +0)
   fa <- loops[loops$functions == "f_aborted_break", ]
   expect_equal(fa$line, c(42, 42, 44, 44))
-  expect_equal(fa$value, c(2, 1, 3, 1))
+  expect_equal(fa$value, c(2, 1, 3, 0))
 })
 
 test_that("`repeat` and literal `while (TRUE)` loops have no branches", {
@@ -715,7 +728,7 @@ test_that("`repeat` and literal `while (TRUE)` loops have no branches", {
   )
 })
 
-test_that("`finally` overriding `break` via `next` and namespaced nested loops work", {
+test_that("`break` overridden by `finally` and namespaced nested loops work", {
   src <- c(
     "f_next_mid <- function() {",
     "  for (i in 1:2) if (i == 1L) tryCatch(break, finally = next)",
@@ -770,35 +783,9 @@ test_that("`finally` overriding `break` via `next` and namespaced nested loops w
       each = 2L
     )
   )
-  expect_equal(loops$value, c(2, 1, 1, 0, 4, 1, 2, 1, 2, 0))
-})
-
-test_that("aborted `for` breaks do not retain frames and prune dead weakrefs", {
-  env <- local_branch_env(c(
-    "f_stop <- function(abort = TRUE) {",
-    "  for (i in 1:2) if (abort) tryCatch(break, finally = stop('abort'))",
-    "}"
-  ))
-  withr::local_options(covr.branch_coverage = TRUE)
-  with_coverage(
-    {
-      for (k in 1:5) {
-        tryCatch(env$f_stop(TRUE), error = function(e) NULL)
-      }
-      gc()
-      keys <- ls(the$for_breaks, all.names = TRUE)
-      live_after_gc <- sum(vlapply(
-        the$for_breaks[[keys[[1L]]]],
-        function(ref) !is.null(weakref_key(ref))
-      ))
-      # A subsequent run prunes the dead weakrefs and finishes cleanly
-      env$f_stop(FALSE)
-      remaining_after_run <- ls(the$for_breaks, all.names = TRUE)
-    },
-    env = env
-  )
-  expect_equal(live_after_gc, 0L)
-  expect_length(remaining_after_run, 0L)
+  # f_next_mid: `next` in `finally` overrides `break`, which still takes back
+  # the `"exit"` of the loop
+  expect_equal(loops$value, c(2, 0, 1, 0, 4, 1, 2, 1, 2, 0))
 })
 
 test_that("package_coverage() measures `for` and `while` branches", {
@@ -903,17 +890,4 @@ test_that("loop branch coverage leaves line coverage unchanged and works with re
   ann <- paste(annotate_coverage(cov_br), collapse = "\n")
   expect_match(ann, "<- not taken: exit", fixed = TRUE)
   expect_match(ann, "<- not taken: body", fixed = TRUE)
-})
-
-test_that("clear_for_breaks resets stale break state on full and scoped clear", {
-  withr::defer(clear_for_breaks())
-  the$for_breaks <- new.env(parent = emptyenv())
-  the$for_breaks[["pkgA/a.R:1"]] <- list(weakref(environment()))
-  the$for_breaks[["pkgB/b.R:1"]] <- list(weakref(environment()))
-
-  clear_for_breaks("pkgA")
-  expect_equal(ls(the$for_breaks, all.names = TRUE), "pkgB/b.R:1")
-
-  clear_for_breaks()
-  expect_null(the$for_breaks)
 })
