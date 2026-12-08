@@ -87,7 +87,7 @@ markdown_report_data <- function(x) {
   names(full) <- names(coverages)
   names(full)[names(full) == ""] <- "<text>"
 
-  # Keep branch details as text; the HTML report's branch helper uses htmltools.
+  # Keep branch details as text
   branches <- tally_coverage(x, by = "branch")
   if (NROW(branches)) {
     for (file in names(full)) {
@@ -266,9 +266,7 @@ markdown_source_cell <- function(x, bold = FALSE) {
   x <- gsub("|", paste0("\\", "|"), x, fixed = TRUE)
   source <- markdown_code_span(x)
 
-  if (comment && bold) {
-    source <- paste0("***", source, "***")
-  } else if (comment) {
+  if (comment) {
     source <- paste0("*", source, "*")
   } else if (bold) {
     source <- paste0("**", source, "**")
