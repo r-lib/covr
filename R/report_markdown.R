@@ -147,7 +147,8 @@ markdown_report_data <- function(x) {
   )
   if (NROW(branches)) {
     res$branches_overall <- sum(branches$value > 0, na.rm = TRUE) /
-      NROW(branches) * 100
+      NROW(branches) *
+      100
   }
   res
 }
