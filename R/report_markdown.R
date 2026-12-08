@@ -165,25 +165,33 @@ markdown_report_table <- function(stats, files, file_ids, totals = NULL) {
     rows <- rbind(rows, totals)
   }
 
-  body <- vapply(seq_len(NROW(rows)), function(i) {
-    values <- vapply(headers, function(header) {
-      value <- as.character(rows[[header]][[i]])
-      if (header == "File") {
-        file_index <- match(value, names(files))
-        if (!is.na(file_index)) {
-          return(paste0(
-            "[",
-            markdown_code_span(value),
-            "](#",
-            file_ids[[file_index]],
-            ")"
-          ))
-        }
-      }
-      markdown_escape(value)
-    }, character(1))
-    paste0("| ", paste(values, collapse = " | "), " |")
-  }, character(1))
+  body <- vapply(
+    seq_len(NROW(rows)),
+    function(i) {
+      values <- vapply(
+        headers,
+        function(header) {
+          value <- as.character(rows[[header]][[i]])
+          if (header == "File") {
+            file_index <- match(value, names(files))
+            if (!is.na(file_index)) {
+              return(paste0(
+                "[",
+                markdown_code_span(value),
+                "](#",
+                file_ids[[file_index]],
+                ")"
+              ))
+            }
+          }
+          markdown_escape(value)
+        },
+        character(1)
+      )
+      paste0("| ", paste(values, collapse = " | "), " |")
+    },
+    character(1)
+  )
   c(lines, body)
 }
 
