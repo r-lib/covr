@@ -157,15 +157,12 @@ rewrite_for_breaks <- function(x, key) {
     if (!is.call(expr)) {
       return(expr)
     }
-    head <- expr[[1L]]
-    if (
-      is.symbol(head) && as.character(head) == "break" && length(expr) == 1L
-    ) {
-      has_break <<- TRUE
-      return(call("{", break_call, expr))
-    }
-    name <- base_call_name(head)
+    name <- base_call_name(expr[[1L]])
     if (!is.null(name)) {
+      if (name == "break" && length(expr) == 1L) {
+        has_break <<- TRUE
+        return(call("{", break_call, expr))
+      }
       if (
         name %in%
           c(

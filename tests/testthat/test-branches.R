@@ -741,6 +741,12 @@ test_that("`finally` overriding `break` via `next` and namespaced nested loops w
     "  for (i in 1:2) {",
     "    base::`for`(j, { if (i == 2L) break; 1:2 }, j)",
     "  }",
+    "}",
+    "f_ns_break <- function() {",
+    "  for (i in 1:3) if (i == 2L) base::`break`()",
+    "}",
+    "f_ns_break_triple <- function() {",
+    "  for (i in 1:3) if (i == 2L) base:::`break`()",
     "}"
   )
   cov <- branch_coverage(
@@ -752,6 +758,8 @@ test_that("`finally` overriding `break` via `next` and namespaced nested loops w
       "f_both_jumps(TRUE)",
       "f_ns_loops()",
       "f_ns_for_seq()",
+      "f_ns_break()",
+      "f_ns_break_triple()",
       sep = "; "
     )
   )
@@ -765,12 +773,14 @@ test_that("`finally` overriding `break` via `next` and namespaced nested loops w
         "f_next_to_break",
         "f_both_jumps",
         "f_ns_loops",
-        "f_ns_for_seq"
+        "f_ns_for_seq",
+        "f_ns_break",
+        "f_ns_break_triple"
       ),
       each = 2L
     )
   )
-  expect_equal(loops$value, c(2, 1, 1, 0, 4, 1, 2, 1, 2, 0))
+  expect_equal(loops$value, c(2, 1, 1, 0, 4, 1, 2, 1, 2, 0, 2, 0, 2, 0))
 })
 
 test_that("aborted `for` breaks do not retain frames and prune dead weakrefs", {
