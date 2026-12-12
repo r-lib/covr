@@ -539,7 +539,7 @@ as_coverage_with_tests <- function(counters) {
   # `[[` rather than `$` for the elements that are not traces, which would
   # partially match the key of a trace in a file whose name starts with "tests"
   # or "branches"
-  branches <- as_branch_list(counters[["branches"]])
+  branches <- clamp_branches(as_branch_list(counters[["branches"]]))
   counters[["branches"]] <- NULL
   tests <- counters[["tests"]]
   counters[["tests"]] <- NULL

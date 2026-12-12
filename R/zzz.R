@@ -45,6 +45,10 @@
   invisible()
 }
 
+.onUnload <- function(libpath) {
+  .Call(covr_set_fallbacks, NULL, NULL)
+}
+
 .onAttach <- function(libname, pkgname) {
   # covr is attached as a default package by the R processes started by
   # `shiny_app_coverage()`, but not by the process that calls it.

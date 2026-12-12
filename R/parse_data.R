@@ -117,8 +117,8 @@ parse_children <- function(parent_ref) {
   pd_expr <-
     ((pd$line1 == parent_ref[[1L]] & pd$line2 == parent_ref[[3L]]) |
       (pd$line1 == parent_ref[[7L]] & pd$line2 == parent_ref[[8L]])) &
-    pd$col1 == parent_ref[[2L]] &
-    pd$col2 == parent_ref[[4L]] &
+    pd$col1 == parent_ref[[5L]] &
+    pd$col2 == parent_ref[[6L]] &
     pd$token == "expr"
   pd_expr_idx <- which(pd_expr)
   if (length(pd_expr_idx) == 0L) {

@@ -72,7 +72,7 @@ test_that("imputing srcrefs without a srcref or without matching parse data retu
 
   p <- parse_srcrefs("f(x)")
   ref <- p$refs[[1]]
-  ref[[2L]] <- 50L
+  ref[[5L]] <- 50L
   expect_null(parse_children(ref))
 })
 
