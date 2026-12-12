@@ -478,7 +478,7 @@ line_coverages <- function(source_file, matches, values, functions) {
     return(NULL)
   }
 
-  names(res) <- lapply(res, function(x) key(x$srcref))
+  names(res) <- vcapply(res, function(x) key(x$srcref, scope = anonymous_scope))
 
   class(res) <- "line_coverages"
   res

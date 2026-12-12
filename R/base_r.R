@@ -171,8 +171,6 @@ instrument_base_r <- function(
   }
   dll_path <- normalize_path(dll[["path"]])
 
-  # Keys have the full names of files, as many of them have the same name in
-  # different packages
   old_routine <- the$count_routine
   old_count_call <- the$count_call
   old_trace_formals <- the$trace_formals

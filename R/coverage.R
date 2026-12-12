@@ -31,12 +31,13 @@
 #' * `tests`: only present with `options(covr.record_tests = TRUE)`, see
 #'   [covr.record_tests].
 #'
-#' The names of the elements are the base name of the file followed by the
-#' eight numbers of the srcref, separated by `:`. For example
-#' `foo.R:10:3:12:4:3:4:10:12` is an expression from line 10 column 3 to line
-#' 12 column 4 of `foo.R` (see [as.data.frame.coverage()] for the meaning of
-#' each number). The `srcfile` of the `srcref`, or the `filename` column of
-#' [as.data.frame()], gives the path of the file.
+#' The names of the elements are the file path followed by the eight numbers
+#' of the srcref, separated by `:`. For example `R/foo.R:10:3:12:4:3:4:10:12`
+#' is an expression from line 10 column 3 to line 12 column 4 of `R/foo.R`
+#' (see [as.data.frame.coverage()] for the meaning of each number). Paths of
+#' installed sources are relative to the package, with a package prefix where
+#' needed to tell traces apart. Use [display_name()] for the file paths as
+#' shown in reports.
 #'
 #' Coverage objects from [package_coverage()] also have the attributes
 #' `package` (information about the package, such as its `package` name and

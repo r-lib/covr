@@ -8,6 +8,8 @@
 # @param impute_ref a function returning the srcref of the current call, if it
 #   has no srcref of its own. It is only called to impute srcrefs for nested
 #   conditionals, so the expressions in their branches get their own counters.
+# @param forcond the line counter of a `for` sequence. Inside it, imputed
+#   srcrefs locate branches but don't add line counters.
 # @seealso <https://adv-r.hadley.nz/expressions.html>
 # @return a modified expression with count calls inserted before each previous
 # call.
@@ -15,7 +17,8 @@ trace_calls <- function(
   x,
   parent_functions = NULL,
   parent_ref = NULL,
-  impute_ref = NULL
+  impute_ref = NULL,
+  forcond = NULL
 ) {
   # Construct the calls by hand to avoid a NOTE from R CMD check
   record_tests <- isTRUE(getOption("covr.record_tests", FALSE))
@@ -59,7 +62,8 @@ trace_calls <- function(
         trace_calls(
           z,
           parent_functions = parent_functions,
-          impute_ref = child_ref(i)
+          impute_ref = child_ref(i),
+          forcond = forcond
         )
       },
       y,
@@ -103,12 +107,44 @@ trace_calls <- function(
     ) {
       as.call(x)
     } else if (!is.null(src_ref)) {
-      res <- as.call(Map(
-        trace_calls,
-        x,
-        src_ref,
-        MoreArgs = list(parent_functions = parent_functions)
-      ))
+      branches <- !is.null(own_ref) && isTRUE(getOption("covr.branch_coverage"))
+      is_for <- branches && identical(x[[1L]], as.name("for"))
+      if (branches && (is_for || !is.null(forcond))) {
+        # Keep the single line counter for `(i in seq)`. Look up the narrower
+        # span of `seq` only if there's a decision in it. Braces have their
+        # own srcrefs and are traced as usual.
+        trace_child <- function(z, ref, i) {
+          if (is_for && i == 3L && is.call(z) && is.null(attr(z, "srcref"))) {
+            seq <- trace_calls(
+              z,
+              parent_functions,
+              impute_ref = function() impute_for_seq_srcref(ref),
+              forcond = forcond %||% ref
+            )
+            if (!is.null(forcond)) {
+              return(seq)
+            }
+            return(count(new_counter(ref, parent_functions), seq))
+          }
+          if (!is.null(forcond)) {
+            return(trace_calls(
+              z,
+              parent_functions,
+              impute_ref = function() ref,
+              forcond = forcond
+            ))
+          }
+          trace_calls(z, parent_functions, ref)
+        }
+        res <- as.call(Map(trace_child, x, src_ref, seq_along(x)))
+      } else {
+        res <- as.call(Map(
+          trace_calls,
+          x,
+          src_ref,
+          MoreArgs = list(parent_functions = parent_functions)
+        ))
+      }
       # The counters are `if` calls without `else`, so if the first branch of
       # an `if` with an `else` ends with one, `deparse()` writes code that
       # gives that `else` to the counter when it is parsed again (#776).
@@ -117,7 +153,10 @@ trace_calls <- function(
       }
       # Branch coverage is opt-in, and only changes the instrumentation when
       # it is enabled (#279).
-      if (!is.null(own_ref) && isTRUE(getOption("covr.branch_coverage"))) {
+      if (branches) {
+        if (!is.null(forcond)) {
+          attr(own_ref, "forcond") <- as.integer(forcond)
+        }
         res <- trace_branches(res, x, own_ref, parent_functions)
       }
       res
@@ -248,7 +287,7 @@ sync_counts <- function() {
 # @param src_ref a `srcref()`
 # @param parent_functions the functions that this srcref is contained in.
 new_counter <- function(src_ref, parent_functions) {
-  key <- paste0(scope_prefix(the$scope), key(src_ref))
+  key <- key(src_ref, scope = the$scope)
   # Keep the counts of a trace that already exists, e.g. when a function is
   # replaced in an environment that is traced again (#641).
   if (is.null(.counters[[key]]$value)) {
@@ -384,20 +423,15 @@ zero_counters <- function(scope = NULL) {
   zero_branches(scope)
 }
 
-# Whether each of `keys` is the key of a trace in `scope`. Keys of other scopes
-# start with "<scope>/", and keys of `anonymous_scope` have no "/", as they
-# only have the base name of a file.
+# A key with a directory always starts with "<scope>/", even when the
+# scope is empty, so the directory can't be mistaken for a package name.
 in_scope <- function(keys, scope) {
-  trace <- !(keys %in% c("tests", "branches"))
   if (identical(scope, anonymous_scope)) {
-    trace & !grepl("/", keys, fixed = TRUE)
+    startsWith(keys, "/") |
+      (!grepl("/", keys, fixed = TRUE) & !(keys %in% c("tests", "branches")))
   } else {
-    trace & startsWith(keys, scope_prefix(scope))
+    startsWith(keys, paste0(scope, "/"))
   }
-}
-
-scope_prefix <- function(scope) {
-  if (identical(scope, anonymous_scope)) "" else paste0(scope, "/")
 }
 
 # The traces of `scope` as a list, with the recorded tests, which are shared
@@ -423,16 +457,20 @@ scope_counters <- function(scope) {
   res
 }
 
-# Generate a key for a call
-#
-# The keys are made with the base name of the file, except for the code of base
-# R (see `count_routine()`), which has many files with the same name in
-# different packages.
-#
-# @param x the srcref of the call to create a key for
-key <- function(x) {
-  full_names <- !is.null(the$count_routine)
-  paste(collapse = ":", c(get_source_filename(x, full.names = full_names), x))
+# The file path and position of a trace or decision. Keep installed sources
+# relative to their package so traces from different checkouts merge, but
+# not e.g. re-exported functions with a source file of the same name.
+key <- function(x, scope = NULL, normalize = FALSE) {
+  file <- get_source_filename(x, full.names = TRUE, normalize = normalize)
+  if (!is.null(scope)) {
+    if (nzchar(scope) && is_package_source(attr(x, "srcfile"), scope)) {
+      file <- sub("^.*/R/", "R/", file)
+    }
+    if (nzchar(scope) || grepl("/", file, fixed = TRUE)) {
+      file <- paste0(scope, "/", file)
+    }
+  }
+  paste(collapse = ":", c(file, x))
 }
 
 # Trace the default values of the arguments of a function whose srcref is

@@ -29,17 +29,23 @@ share its branch, labelled \code{"a, b"}. An unnamed arm is labelled
 \code{"<default>"}, or with its position if all arms are unnamed. A \code{switch()}
 without a default arm has another branch, \code{"<no match>"}, taken when no
 arm matches, including a number that selects no arm. A \code{switch()} with
-arms in \code{...} has no branches.
+\code{...} as its selector or as an arm has no branches.
 \item A \code{for} or \code{while} loop has two branches, \code{"body"}, taken each time the
 loop runs its body, and \code{"exit"}, taken when the loop finishes: a \code{for}
 loop at the end of its sequence, and a \code{while} loop when its condition
 is \code{FALSE}. Leaving a loop with \code{break}, \code{return()} or an error doesn't
 take \code{"exit"}. As most \code{for} loops run to the end of their sequence, the
 \code{"body"} branch usually tells more: it is missed by a loop whose body
-never ran. \code{break} is only recognised where it is written in the loop
-itself, not e.g. in \code{eval(quote(break))}. An error while a \code{for} loop is
-left with \code{break}, or a \code{next} or \code{break} in the \code{finally} of
-\code{tryCatch()}, can make \code{"exit"} undercount.
+never ran. For a \code{for} loop, \code{break} is only recognised where it is
+written in the loop itself, or in the arguments of \verb{\{}, \code{(}, \code{if},
+\code{switch()}, \code{&&}, \code{||}, assignments, \code{try()}, \code{tryCatch()},
+\code{withCallingHandlers()}, \code{suppressWarnings()}, \code{suppressMessages()},
+\code{invisible()}, \code{identity()} and \verb{withr::with_*()}, or inside \code{.()} in
+\code{bquote()}. A \code{break} in an argument of any other call, e.g. in
+\code{eval(quote(break))}, isn't seen, so
+\code{"exit"} can overcount there. An error while a \code{for} loop is left with
+\code{break}, or a \code{next} or \code{break} in the \code{finally} of \code{tryCatch()}, can
+make \code{"exit"} undercount.
 }
 
 \code{&&}, \code{||}, \code{repeat} and \verb{while (TRUE)} loops have no branches, nor does

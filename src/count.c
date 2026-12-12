@@ -1,5 +1,6 @@
 #include <R.h>
 #include <Rinternals.h>
+#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -176,10 +177,10 @@ SEXP covr_count(SEXP key) {
   return R_NilValue;
 }
 
-// `covr:::branch_index()` and `covr:::switch_misses()`, set when covr is
+// `covr:::branch_index()` and `covr:::switch_index()`, set when covr is
 // loaded, for the conditions and `EXPR`s that aren't plain values.
 static SEXP branch_index_fun = NULL;
-static SEXP switch_misses_fun = NULL;
+static SEXP switch_index_fun = NULL;
 
 // `fun` is `NULL` when covr is unloaded, so the closures (and covr's namespace)
 // aren't kept alive.
@@ -194,9 +195,9 @@ static void set_fun(SEXP *slot, SEXP fun) {
   }
 }
 
-SEXP covr_set_fallbacks(SEXP branch_index, SEXP switch_misses) {
+SEXP covr_set_fallbacks(SEXP branch_index, SEXP switch_index) {
   set_fun(&branch_index_fun, branch_index);
-  set_fun(&switch_misses_fun, switch_misses);
+  set_fun(&switch_index_fun, switch_index);
   return R_NilValue;
 }
 
@@ -243,32 +244,36 @@ SEXP covr_branch(SEXP keys, SEXP cond) {
   return cond;
 }
 
-// Called by instrumented code for the `EXPR` of every `switch()` with `n` arms
-// and an added default: counts `arm`, its "no match" branch, if a number
-// selects no arm, and returns `expr` unchanged. A number selects the arm
-// `as.integer(expr)` if it is from 1 to `n + 1`, where `n + 1` is the added
-// default, which counts itself. Other `EXPR`s, except strings, which the
-// added default catches, are left to `switch_misses()`.
+// For a `switch()` with `n` arms, the added default counts unmatched strings
+// and the number `n + 1`. Count other plain numbers that select no arm here.
+// Leave invalid selectors to `switch()` and conversions that can warn or fail
+// to `switch_index()`, which returns the arm to select.
 SEXP covr_switch(SEXP arm, SEXP expr, SEXP n_) {
+  if (TYPEOF(expr) == STRSXP || !Rf_isVector(expr) || XLENGTH(expr) != 1) {
+    return expr;
+  }
   int n = Rf_asInteger(n_);
-  int miss = 0;
-  int plain = Rf_isVectorAtomic(expr) && !Rf_isObject(expr) && XLENGTH(expr) == 1;
-  if (plain && (TYPEOF(expr) == INTSXP || TYPEOF(expr) == LGLSXP)) {
-    int v = TYPEOF(expr) == INTSXP ? INTEGER_ELT(expr, 0)
-                                          : LOGICAL_ELT(expr, 0);
-    miss = v == NA_INTEGER || v < 1 || v > n + 1;
-  } else if (plain && TYPEOF(expr) == REALSXP) {
-    double d = REAL_ELT(expr, 0);
-    miss = ISNAN(d) || d < 1 || d >= n + 2;
-  } else if (TYPEOF(expr) != STRSXP && switch_misses_fun != NULL) {
-    SEXP res = PROTECT(call_quoted(switch_misses_fun, expr, n_));
-    miss = Rf_asLogical(res) == TRUE;
-    UNPROTECT(1);
+  if (!Rf_isObject(expr)) {
+    if (TYPEOF(expr) == INTSXP || TYPEOF(expr) == LGLSXP) {
+      int v = Rf_asInteger(expr);
+      if (v < 1 || v > n + 1) {
+        count_key(STRING_ELT(arm, 0));
+      }
+      return expr;
+    }
+    if (TYPEOF(expr) == REALSXP) {
+      double d = REAL_ELT(expr, 0);
+      // Conversion to integer warns outside this range.
+      if (ISNAN(d) || (d > INT_MIN && d < INT_MAX + 1.0)) {
+        if (ISNAN(d) || d < 1 || d >= n + 2) {
+          count_key(STRING_ELT(arm, 0));
+        }
+        return expr;
+      }
+    }
   }
-  if (miss) {
-    count_key(STRING_ELT(arm, 0));
-  }
-  return expr;
+  return switch_index_fun == NULL ? expr
+                                  : call_quoted(switch_index_fun, expr, n_);
 }
 
 // Like `covr_count()`, but a key that has no count yet gets one, so a process
