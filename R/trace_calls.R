@@ -226,7 +226,7 @@ sync_counts <- function() {
   counts <- .Call(covr_counter_take, FALSE)
   keys <- names(counts)
   # The arms of decisions counted in C (see `arm_count()`)
-  arm <- grepl("\r", keys, fixed = TRUE)
+  arm <- is_arm_key(keys)
   if (any(arm)) {
     add_arm_counts(counts[arm])
     counts <- counts[!arm]

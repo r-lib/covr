@@ -30,10 +30,15 @@
 #'   is `FALSE`. Leaving a loop with `break`, `return()` or an error doesn't
 #'   take `"exit"`. As most `for` loops run to the end of their sequence, the
 #'   `"body"` branch usually tells more: it is missed by a loop whose body
-#'   never ran. `break` is only recognised where it is written in the loop
-#'   itself, not e.g. in `eval(quote(break))`. An error while a `for` loop is
-#'   left with `break`, or a `next` or `break` in the `finally` of
-#'   `tryCatch()`, can make `"exit"` undercount.
+#'   never ran. For a `for` loop, `break` is only recognised where it is
+#'   written in the loop itself, or in the arguments of `{`, `(`, `if`,
+#'   `switch()`, `&&`, `||`, assignments, `try()`, `tryCatch()`,
+#'   `withCallingHandlers()`, `suppressWarnings()`, `suppressMessages()`,
+#'   `invisible()`, `identity()` and `withr::with_*()`. A `break` in an
+#'   argument of any other call, e.g. in `eval(quote(break))`, isn't seen, so
+#'   `"exit"` can overcount there. An error while a `for` loop is left with
+#'   `break`, or a `next` or `break` in the `finally` of `tryCatch()`, can
+#'   make `"exit"` undercount.
 #'
 #' `&&`, `||`, `repeat` and `while (TRUE)` loops have no branches, nor does
 #' compiled code.
@@ -152,19 +157,39 @@ trace_for <- function(traced, src_ref, parent_functions) {
   )
 }
 
-# Calls whose `break` doesn't leave the loop they are written in: loops have
-# their own, and the others don't evaluate their arguments as code of the loop.
-not_loop_code <- c(
-  "while",
-  "repeat",
-  "function",
-  "~",
-  "quote",
-  "bquote",
-  "substitute",
-  "expression",
-  "alist"
+# Calls whose arguments are evaluated as code of the loop they are written in,
+# so a `break` in them leaves the loop. Other calls, e.g. `quote()`, `bquote()`,
+# `substitute()` or functions that capture their arguments, are left as they
+# are, as rewriting an expression they capture would change it. A `break` in an
+# argument of those isn't seen.
+loop_code_calls <- c(
+  "{",
+  "(",
+  "if",
+  "switch",
+  "&&",
+  "||",
+  "<-",
+  "=",
+  "<<-",
+  "try",
+  "tryCatch",
+  "withCallingHandlers",
+  "suppressWarnings",
+  "suppressMessages",
+  "invisible",
+  "identity"
 )
+
+# Whether `head` is `withr::with_*`.
+is_withr_call <- function(head) {
+  is.call(head) &&
+    length(head) == 3L &&
+    identical(head[[1L]], as.symbol("::")) &&
+    identical(head[[2L]], as.symbol("withr")) &&
+    is.symbol(head[[3L]]) &&
+    startsWith(as.character(head[[3L]]), "with_")
+}
 
 # Precede each `break` in `x` that leaves the loop `x` is in by `count`.
 rewrite_breaks <- function(x, count) {
@@ -176,17 +201,15 @@ rewrite_breaks <- function(x, count) {
     return(call("{", count, x))
   }
   name <- base_call_name(head)
-  if (!is.null(name)) {
-    if (name %in% not_loop_code) {
-      return(x)
+  if (!is.null(name) && name == "for") {
+    # Only a `break` in the sequence of a nested `for` leaves this loop.
+    if (length(x) >= 3L && !is_missing_arg(x[[3L]])) {
+      x[3L] <- list(rewrite_breaks(x[[3L]], count))
     }
-    if (name == "for") {
-      # Only a `break` in the sequence of a nested `for` leaves this loop.
-      if (length(x) >= 3L && !is_missing_arg(x[[3L]])) {
-        x[3L] <- list(rewrite_breaks(x[[3L]], count))
-      }
-      return(x)
-    }
+    return(x)
+  }
+  if (!is_withr_call(head) && !(!is.null(name) && name %in% loop_code_calls)) {
+    return(x)
   }
   for (i in seq_along(x)) {
     if (!is_missing_arg(x[[i]])) {
@@ -224,34 +247,48 @@ arm_keys <- function(key, n) {
   paste0(key, "\r", c(seq_len(n), -seq_len(n)))
 }
 
+# Whether keys are those of arms held in C (see `arm_count()`): a key ends in
+# a carriage return and an arm, which can be negative. The key of a decision
+# and of a trace can contain a carriage return in their file name.
+is_arm_key <- function(keys) {
+  grepl("\r-?[0-9]+$", keys)
+}
+
 # Add the counts of arms held in C, named by their `arm_count()` keys, to the
-# values of their decisions. A `break` that is not followed by the end of its
-# loop, e.g. as an error in the `finally` of `tryCatch()` aborted it, takes
-# back an `"exit"` that wasn't counted, so values don't go below zero.
+# values of their decisions. A `break` takes back an `"exit"` that is counted
+# after its loop, so a value is negative while a `break` is leaving its loop,
+# if counts are added in between. It is only clamped to zero where values are
+# presented, see `clamp_branches()`.
 add_arm_counts <- function(counts) {
   branches <- .counters$branches
   if (is.null(branches)) {
     return(invisible())
   }
-  parts <- strsplit(names(counts), "\r", fixed = TRUE)
-  touched <- character()
-  for (j in seq_along(parts)) {
-    key <- parts[[j]][[1L]]
-    entry <- branches[[key]]
+  keys <- names(counts)
+  arms <- as.integer(sub("^.*\r", "", keys))
+  keys <- sub("\r-?[0-9]+$", "", keys)
+  for (j in seq_along(counts)) {
+    entry <- branches[[keys[[j]]]]
     if (is.null(entry)) {
       next
     }
-    i <- as.integer(parts[[j]][[2L]])
+    i <- arms[[j]]
     entry$value[[abs(i)]] <- entry$value[[abs(i)]] + sign(i) * counts[[j]]
-    branches[[key]] <- entry
-    if (i < 0L) touched <- c(touched, key)
-  }
-  for (key in unique(touched)) {
-    entry <- branches[[key]]
-    entry$value <- pmax(entry$value, 0)
-    branches[[key]] <- entry
+    branches[[keys[[j]]]] <- entry
   }
   invisible()
+}
+
+# The decisions `branches` (from `as_branch_list()`) with their values not
+# below zero, for the coverage object.
+clamp_branches <- function(branches) {
+  if (is.null(branches)) {
+    return(NULL)
+  }
+  lapply(branches, function(entry) {
+    entry$value <- pmax(entry$value, 0)
+    entry
+  })
 }
 
 # Each arm of a `switch()` counts its branch in C before it is evaluated. Arms

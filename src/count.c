@@ -181,12 +181,17 @@ SEXP covr_count(SEXP key) {
 static SEXP branch_index_fun = NULL;
 static SEXP switch_misses_fun = NULL;
 
+// `fun` is `NULL` when covr is unloaded, so the closures (and covr's namespace)
+// aren't kept alive.
 static void set_fun(SEXP *slot, SEXP fun) {
   if (*slot != NULL) {
     R_ReleaseObject(*slot);
+    *slot = NULL;
   }
-  R_PreserveObject(fun);
-  *slot = fun;
+  if (fun != R_NilValue) {
+    R_PreserveObject(fun);
+    *slot = fun;
+  }
 }
 
 SEXP covr_set_fallbacks(SEXP branch_index, SEXP switch_misses) {
@@ -214,15 +219,15 @@ static SEXP call_quoted(SEXP fun, SEXP x, SEXP extra) {
 // left to `branch_index()`.
 SEXP covr_branch(SEXP keys, SEXP cond) {
   int i = NA_INTEGER;
-  int plain = Rf_isVectorAtomic(cond) && !OBJECT(cond) && XLENGTH(cond) == 1;
+  int plain = Rf_isVectorAtomic(cond) && !Rf_isObject(cond) && XLENGTH(cond) == 1;
   if (plain && TYPEOF(cond) == LGLSXP) {
-    int v = LOGICAL(cond)[0];
+    int v = LOGICAL_ELT(cond, 0);
     i = v == NA_LOGICAL ? NA_INTEGER : (v ? 0 : 1);
   } else if (plain && TYPEOF(cond) == INTSXP) {
-    int v = INTEGER(cond)[0];
+    int v = INTEGER_ELT(cond, 0);
     i = v == NA_INTEGER ? NA_INTEGER : (v != 0 ? 0 : 1);
   } else if (plain && TYPEOF(cond) == REALSXP) {
-    double d = REAL(cond)[0];
+    double d = REAL_ELT(cond, 0);
     i = ISNAN(d) ? NA_INTEGER : (d != 0 ? 0 : 1);
   } else if (branch_index_fun != NULL) {
     SEXP res = PROTECT(call_quoted(branch_index_fun, cond, NULL));
@@ -247,12 +252,13 @@ SEXP covr_branch(SEXP keys, SEXP cond) {
 SEXP covr_switch(SEXP arm, SEXP expr, SEXP n_) {
   int n = Rf_asInteger(n_);
   int miss = 0;
-  int plain = Rf_isVectorAtomic(expr) && !OBJECT(expr) && XLENGTH(expr) == 1;
+  int plain = Rf_isVectorAtomic(expr) && !Rf_isObject(expr) && XLENGTH(expr) == 1;
   if (plain && (TYPEOF(expr) == INTSXP || TYPEOF(expr) == LGLSXP)) {
-    int v = TYPEOF(expr) == INTSXP ? INTEGER(expr)[0] : LOGICAL(expr)[0];
+    int v = TYPEOF(expr) == INTSXP ? INTEGER_ELT(expr, 0)
+                                          : LOGICAL_ELT(expr, 0);
     miss = v == NA_INTEGER || v < 1 || v > n + 1;
   } else if (plain && TYPEOF(expr) == REALSXP) {
-    double d = REAL(expr)[0];
+    double d = REAL_ELT(expr, 0);
     miss = ISNAN(d) || d < 1 || d >= n + 2;
   } else if (TYPEOF(expr) != STRSXP && switch_misses_fun != NULL) {
     SEXP res = PROTECT(call_quoted(switch_misses_fun, expr, n_));

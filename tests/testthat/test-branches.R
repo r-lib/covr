@@ -893,3 +893,54 @@ test_that("loop branch coverage leaves line coverage unchanged and works with re
   expect_match(ann, "<- not taken: exit", fixed = TRUE)
   expect_match(ann, "<- not taken: body", fixed = TRUE)
 })
+
+test_that("a break captured by a call is left as it is", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3) {",
+    "    x <- (function(e) substitute(e))(break)",
+    "    if (identical(x, quote(break))) break",
+    "  }",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "stopifnot(f() == 1L)")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value[res$label == "exit"], 0)
+})
+
+test_that("loops in code with tabs and non-ASCII text have branches", {
+  src <- c(
+    "f <- function() {",
+    "\twhile (FALSE) break",
+    "  for (i in \"\u00e9\") break",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(0, 1, 1, 0))
+})
+
+test_that("a file name with a carriage return keeps its line counts", {
+  withr::local_options(covr.branch_coverage = FALSE)
+  dir <- withr::local_tempdir()
+  src <- file.path(dir, "a\rb.R")
+  writeLines("f <- function(x) {\n y <- x + 1\n y\n}", src)
+  test <- file.path(dir, "test.R")
+  writeLines("f(1)", test)
+  cov <- file_coverage(src, test)
+  expect_equal(unname(vapply(cov, function(x) x$value, 0))[1:2], c(1, 1))
+})
+
+test_that("reading coverage while a break unwinds doesn't count an exit", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3)",
+    "    tryCatch(break, finally = covr::current_coverage())",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(1, 0))
+})
