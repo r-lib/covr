@@ -72,6 +72,14 @@ impute_child_srcrefs <- function(x, parent_ref) {
   res
 }
 
+# The only expression in the `forcond` token `(i in seq)` is `seq`.
+impute_for_seq_srcref <- function(ref) {
+  children <- parse_children(ref, "forcond")
+  if (!is.null(children)) {
+    children$make_srcref(which(children$pd_child$token == "expr"))
+  }
+}
+
 # The srcref of the body of a function, given the srcref of the function.
 impute_body_srcref <- function(fun_ref) {
   children <- parse_children(fun_ref)
@@ -105,7 +113,7 @@ impute_formal_srcrefs <- function(fun_ref) {
 
 # Locate `parent_ref` in the parse data and return its child tokens, along with
 # a function to create srcrefs for them.
-parse_children <- function(parent_ref) {
+parse_children <- function(parent_ref, parent_token = "expr") {
   if (is.null(parent_ref)) {
     return(NULL)
   }
@@ -119,7 +127,7 @@ parse_children <- function(parent_ref) {
       (pd$line1 == parent_ref[[7L]] & pd$line2 == parent_ref[[8L]])) &
     pd$col1 == parent_ref[[5L]] &
     pd$col2 == parent_ref[[6L]] &
-    pd$token == "expr"
+    pd$token == parent_token
   pd_expr_idx <- which(pd_expr)
   if (length(pd_expr_idx) == 0L) {
     return(NULL)

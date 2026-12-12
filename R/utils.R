@@ -291,11 +291,7 @@ installed_source_path <- function(traces, package) {
     get_source_filename(x$srcref, full.names = TRUE)
   })
   own <- vlapply(traces, function(x) {
-    srcfile <- attr(x$srcref, "srcfile")
-    original <- if (is.environment(srcfile)) srcfile$original
-    lines <- if (is.environment(original)) original$lines
-    length(lines) > 0L &&
-      identical(lines[[1L]], paste0('.packageName <- "', package, '"'))
+    is_package_source(attr(x$srcref, "srcfile"), package)
   })
   in_r <- grepl("/R/", files, fixed = TRUE)
   if (any(own & in_r)) {
@@ -308,6 +304,13 @@ installed_source_path <- function(traces, package) {
   }
   dirs <- sub("^(.*)/R/.*$", "\\1", files)
   names(which.max(table(dirs)))
+}
+
+is_package_source <- function(srcfile, package) {
+  original <- if (is.environment(srcfile)) srcfile$original
+  lines <- if (is.environment(original)) original$lines
+  length(lines) > 0L &&
+    identical(lines[[1L]], paste0('.packageName <- "', package, '"'))
 }
 
 read_description <- function(path) {

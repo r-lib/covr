@@ -1,5 +1,14 @@
 # covr (development version)
 
+* `file_coverage()` now keeps line and branch counts separate for files with
+  the same name in different directories. Coverage object names include the
+  source path rather than just the file name (#802).
+
+* Branch coverage now records decisions in `for` sequences, recognizes
+  qualified and unquoted `break` calls, and preserves errors and warnings
+  from `if`, `while` and `switch()`. `switch()` counts a list selector as
+  no match but doesn't count a selector that errors (#802).
+
 * Experimental branch coverage (`options(covr.branch_coverage = TRUE)`) now
   also records `"body"` and `"exit"` branches for `for` and `while` loops. See
   `?covr.branch_coverage`.

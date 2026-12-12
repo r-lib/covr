@@ -40,12 +40,13 @@ code.
 \link{covr.record_tests}.
 }
 
-The names of the elements are the base name of the file followed by the
-eight numbers of the srcref, separated by \code{:}. For example
-\code{foo.R:10:3:12:4:3:4:10:12} is an expression from line 10 column 3 to line
-12 column 4 of \code{foo.R} (see \code{\link[=as.data.frame.coverage]{as.data.frame.coverage()}} for the meaning of
-each number). The \code{srcfile} of the \code{srcref}, or the \code{filename} column of
-\code{\link[=as.data.frame]{as.data.frame()}}, gives the path of the file.
+The names of the elements are the file path followed by the eight numbers
+of the srcref, separated by \code{:}. For example \code{R/foo.R:10:3:12:4:3:4:10:12}
+is an expression from line 10 column 3 to line 12 column 4 of \code{R/foo.R}
+(see \code{\link[=as.data.frame.coverage]{as.data.frame.coverage()}} for the meaning of each number). Paths of
+installed sources are relative to the package, with a package prefix where
+needed to tell traces apart. Use \code{\link[=display_name]{display_name()}} for the file paths as
+shown in reports.
 
 Coverage objects from \code{\link[=package_coverage]{package_coverage()}} also have the attributes
 \code{package} (information about the package, such as its \code{package} name and

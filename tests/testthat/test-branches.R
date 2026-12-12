@@ -124,11 +124,70 @@ test_that("numbers that select no arm of `switch()` count as no match", {
   expect_equal(res$value, c(1, 0, 6))
 })
 
+test_that("`switch()` counts a list as no match and preserves invisibility", {
+  env <- local_branch_env("f <- function(x) switch(x, a = 1, b = 2)")
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(res <- withVisible(env$f(list(1))), env = env)
+  expect_identical(res, list(value = NULL, visible = FALSE))
+  expect_equal(tally_coverage(cov, "branch")$value, c(0, 0, 1))
+})
+
+test_that("`switch()` counts no match only if conversion succeeds", {
+  lines <- "f <- function(x) switch(x, a = 1, b = 2)"
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+  withr::local_options(covr.branch_coverage = TRUE)
+  run <- function(f) {
+    tryCatch(f(Inf), error = conditionMessage)
+  }
+
+  withr::local_options(warn = 2)
+  cov <- with_coverage(res <- run(env$f), env = env)
+  expect_identical(res, run(plain$f))
+  expect_equal(tally_coverage(cov, "branch")$value, c(0, 0, 0))
+
+  withr::local_options(warn = 0)
+  warnings <- character()
+  cov <- with_coverage(
+    withCallingHandlers(
+      {
+        env$f(Inf)
+        env$f(factor("b", levels = c("a", "b")))
+      },
+      warning = function(w) {
+        warnings <<- c(warnings, conditionMessage(w))
+        invokeRestart("muffleWarning")
+      }
+    ),
+    env = env
+  )
+  expect_length(warnings, 2L)
+  expect_equal(tally_coverage(cov, "branch")$value, c(0, 1, 1))
+})
+
+test_that("`switch()` leaves a bare `...` selector alone", {
+  lines <- "f <- function(...) switch(..., a = 1, b = 2)"
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+  withr::local_options(covr.branch_coverage = TRUE)
+  run <- function(f) tryCatch(f(TRUE), error = conditionMessage)
+  cov <- with_coverage(res <- run(env$f), env = env)
+  expect_identical(res, run(plain$f))
+  expect_null(attr(cov, "branches"))
+})
+
 test_that("conditions `if` rejects signal the same conditions and aren't counted", {
   lines <- "f <- function(x) if (x) 'yes' else 'no'"
   plain <- local_branch_env(lines)
   env <- local_branch_env(lines)
-  conditions <- list(NA, logical(), c(TRUE, FALSE), "yes", list(TRUE))
+  conditions <- list(
+    NA,
+    logical(),
+    c(TRUE, FALSE),
+    "yes",
+    list(TRUE),
+    structure(new.env(), class = "myenv")
+  )
   signalled <- function(f) {
     lapply(conditions, function(x) {
       tryCatch(f(x), condition = function(c) {
@@ -270,6 +329,43 @@ test_that("c() adds the branches of coverage objects", {
   withr::local_options(covr.branch_coverage = FALSE)
   cov <- file_coverage(src, local_r_file("f(TRUE)"))
   expect_null(attr(c(cov, cov), "branches"))
+})
+
+test_that("files with the same name have separate line and branch counts", {
+  withr::local_dir(withr::local_tempdir())
+  dir.create("a")
+  dir.create("b")
+  writeLines("f <- function(x) switch(x, a=1, b=2)", "a/x.R")
+  writeLines("g <- function(x) for (i in x)      i", "b/x.R")
+  writeLines("f(0); g(1:2)", "test.R")
+  files <- c("a/x.R", "b/x.R")
+
+  withr::local_options(covr.branch_coverage = FALSE)
+  plain <- file_coverage(files, "test.R")
+  df <- as.data.frame(plain)
+  expect_equal(df$functions[df$first_column == 6], c("f", "g"))
+  expect_equal(df$value[df$first_column == 6], c(1, 1))
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- file_coverage(files, "test.R")
+  expect_equal(as.data.frame(cov), df)
+  branches <- tally_coverage(cov, "branch")
+  expect_equal(branches$filename, rep(files, c(3, 2)))
+  expect_equal(branches$label, c("a", "b", "<no match>", "body", "exit"))
+  expect_equal(branches$value, c(0, 0, 1, 2, 1))
+
+  writeLines("f(1); g(1:2)", "test.R")
+  matched <- file_coverage(files, "test.R")
+  expect_equal(tally_coverage(matched, "branch")$value, c(1, 0, 0, 2, 1))
+  combined <- c(
+    file_coverage(files[1], local_r_file("f(1)")),
+    file_coverage(files[2], local_r_file("g(1:2)"))
+  )
+  expect_equal(as.data.frame(combined), as.data.frame(matched))
+  expect_equal(
+    tally_coverage(combined, "branch"),
+    tally_coverage(matched, "branch")
+  )
 })
 
 test_that("branches taken in forked processes are counted", {
@@ -420,7 +516,13 @@ test_that("conditions `while` rejects signal the same conditions and aren't coun
   lines <- "f <- function(x) while (x) break"
   plain <- local_branch_env(lines)
   env <- local_branch_env(lines)
-  conditions <- list(NA, logical(), c(TRUE, FALSE), "yes")
+  conditions <- list(
+    NA,
+    logical(),
+    c(TRUE, FALSE),
+    "yes",
+    structure(new.env(), class = "myenv")
+  )
   signalled <- function(f) {
     lapply(conditions, function(x) {
       tryCatch(f(x), condition = function(c) {
@@ -588,6 +690,30 @@ test_that("`for` and `while` preserve value, visibility, frame locals, and synta
   mq <- mq[mq$functions == "f_missing_and_quotes", ]
   expect_equal(mq$label, c("body", "exit", "1, 2", "<no match>"))
   expect_equal(mq$value, c(1, 0, 1, 0))
+})
+
+test_that("decisions in the sequence of a `for` get branches and unchanged line coverage", {
+  src <- c(
+    "f_if <- function(x) for (i in if (x) 1 else 2) break",
+    "f_while <- function(x) for (i in (while (x) break)) 1",
+    "f_multi <- function(x) {",
+    "  for (i in",
+    "    if (x) 1:2 else 3:4",
+    "  ) break",
+    "}"
+  )
+  test_code <- "f_if(TRUE); f_while(TRUE); f_multi(TRUE)"
+  withr::local_options(covr.branch_coverage = FALSE)
+  plain <- code_coverage(paste(src, collapse = "\n"), test_code)
+  cov <- branch_coverage(src, test_code)
+  expect_equal(as.data.frame(cov)[-1], as.data.frame(plain)[-1])
+
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$line, rep(c(1, 1, 2, 2, 4, 5), each = 2))
+  expect_equal(res$column[1:8], rep(c(21, 31, 24, 35), each = 2))
+  expect_equal(res$value, c(1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 1, 0))
+  expect_equal(res$label[res$line == 5], c("TRUE", "FALSE"))
+  expect_equal(tally_coverage(cov[], "branch"), res)
 })
 
 test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {
@@ -892,6 +1018,20 @@ test_that("loop branch coverage leaves line coverage unchanged and works with re
   ann <- paste(annotate_coverage(cov_br), collapse = "\n")
   expect_match(ann, "<- not taken: exit", fixed = TRUE)
   expect_match(ann, "<- not taken: body", fixed = TRUE)
+})
+
+test_that("qualified and unquoted breaks leave a `for` without an exit", {
+  cov <- branch_coverage(
+    c(
+      "f <- function() for (i in 1:3) bquote(.(break))",
+      "g <- function() for (i in 1:3) base::`break`()",
+      "h <- function() for (i in 1:3) base::bquote(f(break, .(if (i == 2) break)))"
+    ),
+    "f(); g(); h()"
+  )
+  loops <- tally_coverage(cov, "branch")
+  expect_equal(loops$value[loops$label == "body"], c(1, 1, 2))
+  expect_equal(loops$value[loops$label == "exit"], c(0, 0, 0))
 })
 
 test_that("a break captured by a call is left as it is", {
