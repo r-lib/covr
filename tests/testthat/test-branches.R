@@ -165,6 +165,23 @@ test_that("`switch()` counts no match only if conversion succeeds", {
   expect_equal(tally_coverage(cov, "branch")$value, c(0, 1, 1))
 })
 
+test_that("`switch()` warnings refer to the original call", {
+  env <- local_branch_env("f <- function(x) switch(x, a = 1, b = 2)")
+  observe <- function(f) {
+    lapply(list(Inf, 1 + 2i, factor("a")), function(x) {
+      tryCatch(f(x), warning = function(w) {
+        list(conditionCall(w), conditionMessage(w))
+      })
+    })
+  }
+  run <- function() list(observe(env$f), observe(compiler::cmpfun(env$f)))
+  plain <- run()
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(got <- run(), env = env)
+  expect_identical(got, plain)
+  expect_equal(tally_coverage(cov, "branch")$value, c(0, 0, 0))
+})
+
 test_that("`switch()` leaves a bare `...` selector alone", {
   lines <- "f <- function(...) switch(..., a = 1, b = 2)"
   plain <- local_branch_env(lines)
@@ -366,6 +383,68 @@ test_that("files with the same name have separate line and branch counts", {
     tally_coverage(combined, "branch"),
     tally_coverage(matched, "branch")
   )
+})
+
+test_that("aliases of a file share their line and branch counts", {
+  withr::local_dir(withr::local_tempdir())
+  writeLines("f <- function(x) if (x) 1 else 2", "x.R")
+  withr::local_options(covr.branch_coverage = TRUE)
+
+  single <- file_coverage("x.R", local_r_file("f(TRUE)"))
+  expect_lt(percent_coverage(single, by = "expression"), 100)
+  expect_lt(percent_coverage(single, by = "branch"), 100)
+
+  for (other in list(
+    "./x.R",
+    normalizePath("x.R"),
+    file.path(getwd(), "x.R")
+  )) {
+    cov <- c(single, file_coverage(other, local_r_file("f(FALSE)")))
+    expect_length(cov, length(single))
+    expect_equal(percent_coverage(cov, by = "expression"), 100)
+    expect_equal(percent_coverage(cov, by = "branch"), 100)
+    expect_equal(tally_coverage(cov, "branch")$value, c(1, 1))
+  }
+})
+
+test_that("files of the same name sourced from different directories have separate counts", {
+  withr::local_dir(withr::local_tempdir())
+  dir.create("a")
+  dir.create("b")
+  writeLines("f <- function(x) switch(x, a=1, b=2)", "a/x.R")
+  writeLines("g <- function(x) for (i in x)      i", "b/x.R")
+  withr::local_options(covr.branch_coverage = TRUE)
+
+  env <- new.env()
+  for (dir in c("a", "b")) {
+    withr::with_dir(
+      dir,
+      sys.source("x.R", env, keep.source = TRUE, keep.parse.data = TRUE)
+    )
+  }
+  cov <- with_coverage(
+    {
+      env$f(0)
+      env$g(1:2)
+    },
+    env = env
+  )
+
+  df <- as.data.frame(cov)
+  df <- df[df$first_column == 6, ]
+  expect_equal(df$filename, normalize_path(c("a/x.R", "b/x.R")))
+  expect_equal(df$value[order(df$functions)], c(1, 1))
+  expect_equal(sort(df$functions), c("f", "g"))
+
+  branches <- tally_coverage(cov, "branch")
+  expect_equal(unique(branches$filename), df$filename)
+  expect_equal(
+    branches$label[branches$functions == "f"],
+    c("a", "b", "<no match>")
+  )
+  expect_equal(branches$value[branches$functions == "f"], c(0, 0, 1))
+  expect_equal(branches$label[branches$functions == "g"], c("body", "exit"))
+  expect_equal(branches$value[branches$functions == "g"], c(2, 1))
 })
 
 test_that("branches taken in forked processes are counted", {
@@ -815,6 +894,41 @@ test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {
   expect_equal(fa$value, c(2, 1, 3, 0))
 })
 
+test_that("jumps in sequence decisions reach the enclosing loop", {
+  withr::local_options(covr.branch_coverage = TRUE)
+  for (seq in c(
+    "switch(if (i == 2) break else 1, a = 1, b = 2)",
+    "if (if (i == 2) break else TRUE) 1 else 2",
+    "if (break) 1 else 2",
+    "switch(break, a = 1, b = 2)",
+    "if (next) 1 else 2"
+  )) {
+    env <- local_branch_env(c(
+      "f <- function() {",
+      "  for (i in 1:3)",
+      paste0("    for (j in ", seq, ") j"),
+      "  i",
+      "}"
+    ))
+    expected <- env$f()
+    cov <- with_coverage(
+      {
+        interpreted <- env$f()
+        compiled <- compiler::cmpfun(env$f)()
+      },
+      env = env
+    )
+    expect_identical(interpreted, expected)
+    expect_identical(compiled, expected)
+    loops <- tally_coverage(cov, "branch")
+    expect_equal(
+      loops$value[loops$line == 2],
+      c(2 * expected, 2 * (expected == 3))
+    )
+    expect_equal(loops$value[loops$line == 3][1:2], rep(2 * (expected == 2), 2))
+  }
+})
+
 test_that("`repeat` and literal `while (TRUE)` loops have no branches", {
   cov <- branch_coverage(
     c(
@@ -920,7 +1034,12 @@ test_that("package_coverage() measures `for` and `while` branches", {
   pkg <- withr::local_tempdir()
   dir.create(file.path(pkg, "R"))
   writeLines(
-    c("Package: TestLoopBranches", "Version: 0.1.0", "Title: Loops"),
+    c(
+      "Package: TestLoopBranches",
+      "Version: 0.1.0",
+      "Title: Loops",
+      "ByteCompile: yes"
+    ),
     file.path(pkg, "DESCRIPTION")
   )
   writeLines("exportPattern('^f_')", file.path(pkg, "NAMESPACE"))
@@ -932,6 +1051,11 @@ test_that("package_coverage() measures `for` and `while` branches", {
       "f_while <- function(n) {",
       "  while (n > 0L) n <- n - 1L",
       "  while (TRUE) break",
+      "}",
+      "f_jump <- function() {",
+      "  for (i in 1:3)",
+      "    for (j in switch(if (i == 2) break else 1, a = 1, b = 2)) j",
+      "  i",
       "}"
     ),
     file.path(pkg, "R", "loops.R")
@@ -941,13 +1065,20 @@ test_that("package_coverage() measures `for` and `while` branches", {
   cov <- package_coverage(
     pkg,
     type = "none",
-    code = "TestLoopBranches::f_for(1:3, 2L); TestLoopBranches::f_while(2L)"
+    code = c(
+      "TestLoopBranches::f_for(1:3, 2L)",
+      "TestLoopBranches::f_while(2L)",
+      "stopifnot(TestLoopBranches::f_jump() == 2L)"
+    )
   )
   res <- tally_coverage(cov, by = "branch")
   loops <- res[res$label %in% c("body", "exit"), ]
-  expect_equal(loops$functions, c("f_for", "f_for", "f_while", "f_while"))
-  expect_equal(loops$line, c(2, 2, 5, 5))
-  expect_equal(loops$value, c(2, 0, 2, 1))
+  expect_equal(
+    loops$functions,
+    rep(c("f_for", "f_while", "f_jump"), c(2, 2, 4))
+  )
+  expect_equal(loops$line, rep(c(2, 5, 9, 10), each = 2))
+  expect_equal(loops$value, c(2, 0, 2, 1, 2, 0, 1, 1))
 })
 
 test_that("byte-compiled `for` and `while` loops count branches identically", {
@@ -1034,6 +1165,106 @@ test_that("qualified and unquoted breaks leave a `for` without an exit", {
   expect_equal(loops$value[loops$label == "exit"], c(0, 0, 0))
 })
 
+test_that("`bquote()` arguments are matched like R does to find breaks", {
+  src <- c(
+    "f <- function() for (i in 1:3) bquote(where = environment(), .(break))",
+    "g <- function() for (i in 1:3) bquote(f(..(break)), splice = TRUE)",
+    "h <- function() for (i in 1:3) bquote(spl = TRUE, f(..(break)))",
+    "k <- function() for (i in 1:3) bquote(f(..(break)), environment(), TRUE)",
+    "m <- function() {",
+    "  for (i in 1:3) bquote(splice = TRUE, where = environment(), f(..(break)))",
+    "}",
+    "n <- function(s = FALSE) for (i in 1:3) bquote(f(..(break)), splice = s)",
+    "p <- function() for (i in 1:3) bquote(f(..(break)))"
+  )
+  cov <- branch_coverage(src, "f(); g(); h(); k(); m(); n(); p()")
+  res <- tally_coverage(cov, "branch")
+  value <- function(fun, label) {
+    res$value[res$functions == fun & res$label == label]
+  }
+  for (fun in c("f", "g", "h", "k", "m")) {
+    expect_equal(c(value(fun, "body"), value(fun, "exit")), c(1, 0), info = fun)
+  }
+  # A splice that isn't known to be `TRUE`, and `..()` without splicing, are
+  # quoted: the loop isn't left.
+  for (fun in c("n", "p")) {
+    expect_equal(c(value(fun, "body"), value(fun, "exit")), c(3, 1), info = fun)
+  }
+})
+
+test_that("code captured by quoting calls is left as written", {
+  lines <- c(
+    "f_expr <- function(x) for (i in expression(if (x) 1 else 2)) return(i)",
+    "f_list <- function(x) for (i in list(quote(if (x) 1 else 2))) return(i)",
+    "f_quoted <- function(x) {",
+    "  list(",
+    "    alist(a = if (x) 1 else 2),",
+    "    base::alist(a = if (x) 1 else 2),",
+    "    substitute(if (x) 1 else 2, list(y = 1)),",
+    "    base::substitute(if (x) y else 2, list(y = x)),",
+    "    quote(function(a = if (x) 1) { if (a) 2 }),",
+    "    bquote(if (x) 1 else 2),",
+    "    bquote(if (x) 1 else .(x), splice = FALSE),",
+    "    bquote(f(..(x), if (x) 1 else 2)),",
+    "    bquote(f(..(x), if (x) 1 else 2), splice = TRUE)",
+    "  )",
+    "}"
+  )
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    {
+      got_expr <- env$f_expr(TRUE)
+      got_list <- env$f_list(TRUE)
+      got_quoted <- env$f_quoted(TRUE)
+    },
+    env = env
+  )
+
+  expect_identical(got_expr, quote(if (x) 1 else 2))
+  expect_identical(got_list, quote(if (x) 1 else 2))
+  expect_identical(got_expr, plain$f_expr(TRUE))
+  expect_identical(got_list, plain$f_list(TRUE))
+  # Compared by deparsing, as the srcrefs of the two sourced files differ
+  expect_identical(
+    lapply(got_quoted, deparse),
+    lapply(plain$f_quoted(TRUE), deparse)
+  )
+
+  # Only the loops are decisions: nothing in quoted code is
+  res <- tally_coverage(cov, by = "branch")
+  expect_setequal(res$functions, c("f_expr", "f_list"))
+  expect_equal(res$value, c(1, 0, 1, 0))
+})
+
+test_that("code evaluated by `bquote()` is instrumented", {
+  lines <- c(
+    "f <- function(x, y) {",
+    "  bquote(g(.(if (x) y else 0), if (x) 1 else 2))",
+    "}"
+  )
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    {
+      got <- c(list(env$f(TRUE, 5)), list(env$f(FALSE, 5)))
+    },
+    env = env
+  )
+
+  expect_identical(got, list(plain$f(TRUE, 5), plain$f(FALSE, 5)))
+  expect_identical(got[[1L]], quote(g(5, if (x) 1 else 2)))
+  expect_identical(got[[2L]], quote(g(0, if (x) 1 else 2)))
+  # The `if` in `.()` has branches, the quoted `if` doesn't
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$label, c("TRUE", "FALSE"))
+  expect_equal(res$value, c(1, 1))
+})
+
 test_that("a break captured by a call is left as it is", {
   src <- c(
     "f <- function() {",
@@ -1063,13 +1294,12 @@ test_that("loops in code with tabs and non-ASCII text have branches", {
 
 test_that("a file name with a carriage return keeps its line counts", {
   withr::local_options(covr.branch_coverage = FALSE)
-  dir <- withr::local_tempdir()
-  src <- file.path(dir, "a\rb.R")
-  writeLines("f <- function(x) {\n y <- x + 1\n y\n}", src)
-  test <- file.path(dir, "test.R")
-  writeLines("f(1)", test)
-  cov <- file_coverage(src, test)
-  expect_equal(unname(vapply(cov, function(x) x$value, 0))[1:2], c(1, 1))
+  lines <- c("f <- function(x) {", "  y <- x + 1", "  y", "}")
+  src <- srcfilecopy("a\rb.R", lines)
+  env <- new.env()
+  eval(parse(text = lines, srcfile = src, keep.source = TRUE), env)
+  cov <- with_coverage(env$f(1), env = env)
+  expect_equal(unname(value(cov)), c(1, 1))
 })
 
 test_that("reading coverage while a break unwinds doesn't count an exit", {

@@ -1,8 +1,9 @@
 # covr (development version)
 
-* `file_coverage()` now keeps line and branch counts separate for files with
-  the same name in different directories. Coverage object names include the
-  source path rather than just the file name (#802).
+* `file_coverage()` and `with_coverage()` now keep line and branch counts
+  separate for files with the same name in different directories. Coverage
+  object names include the source path, so `c()` combines counts for paths
+  like `x.R` and `./x.R` that refer to the same file (#802).
 
 * Branch coverage now records decisions in `for` sequences, recognizes
   qualified and unquoted `break` calls, and preserves errors and warnings

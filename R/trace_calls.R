@@ -10,6 +10,9 @@
 #   conditionals, so the expressions in their branches get their own counters.
 # @param forcond the line counter of a `for` sequence. Inside it, imputed
 #   srcrefs locate branches but don't add line counters.
+# @param unquote `NULL`, or whether `splice` is `TRUE` if `x` is the quoted
+#   expression of a `bquote()`, where only `.()` (and `..()` when splicing) is
+#   code.
 # @seealso <https://adv-r.hadley.nz/expressions.html>
 # @return a modified expression with count calls inserted before each previous
 # call.
@@ -18,7 +21,8 @@ trace_calls <- function(
   parent_functions = NULL,
   parent_ref = NULL,
   impute_ref = NULL,
-  forcond = NULL
+  forcond = NULL,
+  unquote = NULL
 ) {
   # Construct the calls by hand to avoid a NOTE from R CMD check
   record_tests <- isTRUE(getOption("covr.record_tests", FALSE))
@@ -40,12 +44,32 @@ trace_calls <- function(
   recurse <- function(y) {
     lapply(y, trace_calls, parent_functions = parent_functions)
   }
+  # Trace the argument `z` at position `i` of a call, unless `quotation` (from
+  # `quotation_call()`) says that the call quotes it. Quoted code is only
+  # traced as far as `bquote()` evaluates it, so it stays as written.
+  trace_arg <- function(z, i, quotation, ...) {
+    if (is.null(quotation) || !(i %in% quotation$quoted)) {
+      trace_calls(z, parent_functions = parent_functions, ...)
+    } else if (is.null(quotation$splice)) {
+      z
+    } else {
+      trace_calls(
+        z,
+        parent_functions = parent_functions,
+        unquote = quotation$splice,
+        ...
+      )
+    }
+  }
   # `ref` is a function returning the srcref of `y`. The srcrefs of the
   # components of `y` are only looked up in the parse data when a conditional
   # nested in them needs one, and then only once for all of them.
-  recurse_imputed <- function(y, ref) {
+  recurse_imputed <- function(y, ref, quotation = NULL) {
     if (is.null(ref)) {
-      return(recurse(y))
+      if (is.null(quotation)) {
+        return(recurse(y))
+      }
+      return(Map(function(z, i) trace_arg(z, i, quotation), y, seq_along(y)))
     }
     refs <- NULL
     child_ref <- function(i) {
@@ -59,9 +83,10 @@ trace_calls <- function(
     }
     Map(
       function(z, i) {
-        trace_calls(
+        trace_arg(
           z,
-          parent_functions = parent_functions,
+          i,
+          quotation,
           impute_ref = child_ref(i),
           forcond = forcond
         )
@@ -69,6 +94,20 @@ trace_calls <- function(
       y,
       seq_along(y)
     )
+  }
+
+  if (!is.null(unquote)) {
+    # Everything but the code in `.()` is quoted: leave it as it is.
+    quoted <- list(quoted = seq_along(x), splice = unquote)
+    if (is.call(x) && !is_unquote_call(x, unquote)) {
+      return(as.call(recurse_imputed(x, impute_ref, quoted)))
+    }
+    if (is.pairlist(x) && length(x) > 0L) {
+      return(as.pairlist(recurse_imputed(as.list(x), impute_ref, quoted)))
+    }
+    if (!is.call(x)) {
+      return(x)
+    }
   }
 
   if (is.atomic(x) || is.name(x) || is.null(x)) {
@@ -162,9 +201,16 @@ trace_calls <- function(
       res
     } else if (!is.null(parent_ref)) {
       key <- new_counter(parent_ref, parent_functions)
-      count(key, as.call(recurse_imputed(x, function() parent_ref)))
+      count(
+        key,
+        as.call(recurse_imputed(
+          x,
+          function() parent_ref,
+          quotation_call(x)
+        ))
+      )
     } else {
-      as.call(recurse_imputed(x, impute_ref))
+      as.call(recurse_imputed(x, impute_ref, quotation_call(x)))
     }
   } else if (is.function(x)) {
     # We cannot trace primitive functions
@@ -296,7 +342,7 @@ new_counter <- function(src_ref, parent_functions) {
   if (!isTRUE(getOption("covr.record_tests", FALSE))) {
     register_count(key)
   }
-  .counters[[key]]$srcref <- src_ref
+  .counters[[key]]$srcref <- counter_srcref(src_ref)
   .counters[[key]]$functions <- parent_functions
   if (
     isTRUE(getOption("covr.record_tests", FALSE)) &&
@@ -459,13 +505,22 @@ scope_counters <- function(scope) {
 
 # The file path and position of a trace or decision. Keep installed sources
 # relative to their package so traces from different checkouts merge, but
-# not e.g. re-exported functions with a source file of the same name.
+# not e.g. re-exported functions with a source file of the same name. Files
+# that were read from disk are named by their absolute path, relative to the
+# directory they were sourced from (`srcfile$wd`), so aliases of a file, e.g.
+# `x.R`, `./x.R` and its absolute path, share their traces, and files of the
+# same name sourced from different directories don't. Sources that were not
+# read from a file, e.g. `parse(text = )`, keep their name, unless
+# `normalize` is `TRUE`.
 key <- function(x, scope = NULL, normalize = FALSE) {
-  file <- get_source_filename(x, full.names = TRUE, normalize = normalize)
+  srcfile <- attr(x, "srcfile")
+  file <- get_source_filename(x, full.names = TRUE)
+  if (!is.null(scope) && nzchar(scope) && is_package_source(srcfile, scope)) {
+    file <- sub("^.*/R/", "R/", file)
+  } else if (is_string(file) && (normalize || isTRUE(srcfile$isFile))) {
+    file <- source_path(file, srcfile$wd)
+  }
   if (!is.null(scope)) {
-    if (nzchar(scope) && is_package_source(attr(x, "srcfile"), scope)) {
-      file <- sub("^.*/R/", "R/", file)
-    }
     if (nzchar(scope) || grepl("/", file, fixed = TRUE)) {
       file <- paste0(scope, "/", file)
     }

@@ -35,9 +35,9 @@
 #'   `switch()`, `&&`, `||`, assignments, `try()`, `tryCatch()`,
 #'   `withCallingHandlers()`, `suppressWarnings()`, `suppressMessages()`,
 #'   `invisible()`, `identity()` and `withr::with_*()`, or inside `.()` in
-#'   `bquote()`. A `break` in an argument of any other call, e.g. in
-#'   `eval(quote(break))`, isn't seen, so
-#'   `"exit"` can overcount there. An error while a `for` loop is left with
+#'   `bquote()` (also `..()` with `splice = TRUE`). A `break` in an argument
+#'   of any other call, e.g. in `eval(quote(break))`, isn't seen, so `"exit"`
+#'   can overcount there. An error while a `for` loop is left with
 #'   `break`, or a `next` or `break` in the `finally` of `tryCatch()`, can
 #'   make `"exit"` undercount.
 #'
@@ -146,6 +146,13 @@ branch_call <- function(key, cond) {
 # `covr:::count_invisible()`, which returns `invisible(NULL)` like the loop.
 trace_for <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  # R's compiler skips nested `for` calls when deciding whether the outer
+  # loop needs a jump context. A jump in the sequence targets that outer
+  # loop, and in a `.Call()` argument it can't compile to a direct goto.
+  # Qualifying the inner `for` makes the compiler inspect its arguments.
+  if (any(c("break", "next") %in% all.names(traced[[3L]]))) {
+    traced[[1L]] <- quote(base::`for`)
+  }
   traced[[4L]] <- call(
     "{",
     arm_count(key, 1L),
@@ -202,10 +209,22 @@ rewrite_breaks <- function(x, count) {
   if (identical(name, "break") && length(x) == 1L) {
     return(call("{", count, x))
   }
-  if (identical(name, "bquote") && length(x) > 1L) {
-    i <- match("expr", names(x), nomatch = 2L)
-    if (!is_missing_arg(x[[i]])) {
-      x[i] <- list(rewrite_unquotes(x[[i]], count))
+  if (identical(name, "bquote")) {
+    quotation <- quotation_call(x)
+    if (is.null(quotation)) {
+      return(x)
+    }
+    for (i in seq_along(x)[-1L]) {
+      if (is_missing_arg(x[[i]])) {
+        next
+      }
+      x[i] <- list(
+        if (i %in% quotation$quoted) {
+          rewrite_unquotes(x[[i]], count, quotation$splice)
+        } else {
+          rewrite_breaks(x[[i]], count)
+        }
+      )
     }
     return(x)
   }
@@ -214,6 +233,16 @@ rewrite_breaks <- function(x, count) {
     if (length(x) >= 3L && !is_missing_arg(x[[3L]])) {
       x[3L] <- list(rewrite_breaks(x[[3L]], count))
     }
+    return(x)
+  }
+  # The condition or selector inside our own `.Call()` is still loop code.
+  if (
+    identical(name, ".Call") &&
+      length(x) >= 4L &&
+      (identical(x[[2L]], covr_call("covr_branch")) ||
+        identical(x[[2L]], covr_call("covr_switch")))
+  ) {
+    x[4L] <- list(rewrite_breaks(x[[4L]], count))
     return(x)
   }
   if (!is_withr_call(head) && !(!is.null(name) && name %in% loop_code_calls)) {
@@ -228,20 +257,56 @@ rewrite_breaks <- function(x, count) {
 }
 
 # `bquote()` traverses its quoted expression, evaluating only the argument
-# of each `.()` in the caller. Leave the rest (including quoted breaks) alone.
-rewrite_unquotes <- function(x, count) {
-  if (is.call(x) && identical(x[[1L]], as.symbol("."))) {
+# of each `.()` (and `..()` if `splice` is `TRUE`) in the caller. Leave the
+# rest (including quoted breaks) alone.
+rewrite_unquotes <- function(x, count, splice) {
+  if (is_unquote_call(x, splice)) {
     if (length(x) > 1L && !is_missing_arg(x[[2L]])) {
       x[2L] <- list(rewrite_breaks(x[[2L]], count))
     }
   } else if (is.call(x) || is.pairlist(x)) {
     for (i in seq_along(x)) {
       if (!is_missing_arg(x[[i]])) {
-        x[i] <- list(rewrite_unquotes(x[[i]], count))
+        x[i] <- list(rewrite_unquotes(x[[i]], count, splice))
       }
     }
   }
   x
+}
+
+# Whether `x` is a call `bquote()` evaluates the argument of, `.()` or, if it
+# splices, `..()`.
+is_unquote_call <- function(x, splice) {
+  is.call(x) &&
+    (identical(x[[1L]], as.symbol(".")) ||
+      (isTRUE(splice) && identical(x[[1L]], as.symbol(".."))))
+}
+
+# Positions that are quoted, and for `bquote()` whether `..()` is spliced.
+# Match positions rather than expressions so even `...` is never evaluated.
+quotation_call <- function(x) {
+  name <- base_call_name(x[[1L]])
+  if (is.null(name) || length(x) < 2L) {
+    return(NULL)
+  }
+  if (name %in% c("quote", "expression", "alist")) {
+    return(list(quoted = seq_along(x)[-1L]))
+  }
+  if (!name %in% c("bquote", "substitute")) {
+    return(NULL)
+  }
+  fun <- if (name == "bquote") base::bquote else args(base::substitute)
+  positions <- x
+  positions[-1L] <- as.list(seq_along(x)[-1L])
+  matched <- tryCatch(match.call(fun, positions), error = function(e) NULL)
+  if (is.null(matched)) {
+    return(NULL)
+  }
+  matched <- as.list(matched)
+  splice <- if (name == "bquote") {
+    !is.null(matched$splice) && identical(x[[matched$splice]], TRUE)
+  }
+  list(quoted = matched$expr, splice = splice)
 }
 
 # The name of the function `head` calls, if it is a symbol or `base::` one.
@@ -380,7 +445,8 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
       covr_call("covr_switch"),
       miss,
       traced[[2L]],
-      n
+      n,
+      as.call(list(quote(base::quote), x))
     ))
     traced <- as.call(c(
       as.list(traced),
@@ -412,7 +478,7 @@ new_branch <- function(src_ref, parent_functions, labels) {
     value <- numeric(length(labels))
   }
   branches[[key]] <- list(
-    srcref = src_ref,
+    srcref = counter_srcref(src_ref),
     functions = parent_functions,
     labels = labels,
     value = value
@@ -447,13 +513,10 @@ count_invisible <- function(arm) {
   invisible(NULL)
 }
 
-# Let `switch()` convert unusual non-character selectors, including lists
-# and factors. Return the selected arm's index, or the added default for no
-# match. Converting only once preserves warnings, and if a warning becomes
-# an error no arm is counted. Refer to `expr` by name, not as code to eval.
-switch_index <- function(expr, n) {
-  probe <- as.call(c(list(quote(switch), quote(expr)), as.list(seq_len(n))))
-  eval(probe) %||% (n + 1L)
+# Get R's own (localized) factor warning for `covr_switch()` to signal
+# with the original switch call. Don't evaluate the original selector twice.
+switch_factor_warning <- function(expr) {
+  tryCatch(switch(expr, NULL), warning = conditionMessage)
 }
 
 zero_branches <- function(scope = NULL) {

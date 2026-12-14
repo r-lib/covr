@@ -1,6 +1,5 @@
 #include <R.h>
 #include <Rinternals.h>
-#include <limits.h>
 #include <stdint.h>
 #include <stdlib.h>
 
@@ -177,10 +176,10 @@ SEXP covr_count(SEXP key) {
   return R_NilValue;
 }
 
-// `covr:::branch_index()` and `covr:::switch_index()`, set when covr is
+// `covr:::branch_index()` and `covr:::switch_factor_warning()`, set when covr is
 // loaded, for the conditions and `EXPR`s that aren't plain values.
 static SEXP branch_index_fun = NULL;
-static SEXP switch_index_fun = NULL;
+static SEXP switch_factor_warning_fun = NULL;
 
 // `fun` is `NULL` when covr is unloaded, so the closures (and covr's namespace)
 // aren't kept alive.
@@ -195,17 +194,16 @@ static void set_fun(SEXP *slot, SEXP fun) {
   }
 }
 
-SEXP covr_set_fallbacks(SEXP branch_index, SEXP switch_index) {
+SEXP covr_set_fallbacks(SEXP branch_index, SEXP switch_factor_warning) {
   set_fun(&branch_index_fun, branch_index);
-  set_fun(&switch_index_fun, switch_index);
+  set_fun(&switch_factor_warning_fun, switch_factor_warning);
   return R_NilValue;
 }
 
-// `fun(quote(x), ...)`: `x` is quoted, as it can be a symbol or a call.
-static SEXP call_quoted(SEXP fun, SEXP x, SEXP extra) {
+// `fun(quote(x))`: `x` is quoted, as it can be a symbol or a call.
+static SEXP call_quoted(SEXP fun, SEXP x) {
   SEXP quoted = PROTECT(Rf_lang2(Rf_install("quote"), x));
-  SEXP call = PROTECT(extra == NULL ? Rf_lang2(fun, quoted)
-                                    : Rf_lang3(fun, quoted, extra));
+  SEXP call = PROTECT(Rf_lang2(fun, quoted));
   SEXP res = Rf_eval(call, R_BaseEnv);
   UNPROTECT(2);
   return res;
@@ -231,7 +229,7 @@ SEXP covr_branch(SEXP keys, SEXP cond) {
     double d = REAL_ELT(cond, 0);
     i = ISNAN(d) ? NA_INTEGER : (d != 0 ? 0 : 1);
   } else if (branch_index_fun != NULL) {
-    SEXP res = PROTECT(call_quoted(branch_index_fun, cond, NULL));
+    SEXP res = PROTECT(call_quoted(branch_index_fun, cond));
     if (TYPEOF(res) == INTSXP && XLENGTH(res) == 1 &&
         INTEGER(res)[0] != NA_INTEGER) {
       i = INTEGER(res)[0] - 1;
@@ -244,36 +242,28 @@ SEXP covr_branch(SEXP keys, SEXP cond) {
   return cond;
 }
 
-// For a `switch()` with `n` arms, the added default counts unmatched strings
-// and the number `n + 1`. Count other plain numbers that select no arm here.
-// Leave invalid selectors to `switch()` and conversions that can warn or fail
-// to `switch_index()`, which returns the arm to select.
-SEXP covr_switch(SEXP arm, SEXP expr, SEXP n_) {
+// `switch()` uses asInteger for non-string selectors. Do the conversion
+// here, in the caller's context, before counting anything: a coercion
+// warning can be an error. Return the index so it doesn't warn twice.
+SEXP covr_switch(SEXP arm, SEXP expr, SEXP n_, SEXP original) {
   if (TYPEOF(expr) == STRSXP || !Rf_isVector(expr) || XLENGTH(expr) != 1) {
     return expr;
   }
-  int n = Rf_asInteger(n_);
-  if (!Rf_isObject(expr)) {
-    if (TYPEOF(expr) == INTSXP || TYPEOF(expr) == LGLSXP) {
-      int v = Rf_asInteger(expr);
-      if (v < 1 || v > n + 1) {
-        count_key(STRING_ELT(arm, 0));
-      }
-      return expr;
-    }
-    if (TYPEOF(expr) == REALSXP) {
-      double d = REAL_ELT(expr, 0);
-      // Conversion to integer warns outside this range.
-      if (ISNAN(d) || (d > INT_MIN && d < INT_MAX + 1.0)) {
-        if (ISNAN(d) || d < 1 || d >= n + 2) {
-          count_key(STRING_ELT(arm, 0));
-        }
-        return expr;
-      }
-    }
+  if (Rf_isFactor(expr) && switch_factor_warning_fun != NULL) {
+    SEXP msg = PROTECT(call_quoted(switch_factor_warning_fun, expr));
+    Rf_warningcall(original, "%s", Rf_translateChar(STRING_ELT(msg, 0)));
+    UNPROTECT(1);
   }
-  return switch_index_fun == NULL ? expr
-                                  : call_quoted(switch_index_fun, expr, n_);
+  int v = Rf_asInteger(expr);
+  // The added default counts n + 1 and unmatched strings.
+  if (v == NA_INTEGER || v < 1 || v > Rf_asInteger(n_) + 1) {
+    count_key(STRING_ELT(arm, 0));
+  }
+  if (TYPEOF(expr) == LGLSXP || (TYPEOF(expr) == INTSXP && !Rf_isObject(expr)) ||
+      (TYPEOF(expr) == REALSXP && v != NA_INTEGER)) {
+    return expr;
+  }
+  return Rf_ScalarInteger(v);
 }
 
 // Like `covr_count()`, but a key that has no count yet gets one, so a process

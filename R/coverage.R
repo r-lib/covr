@@ -36,8 +36,9 @@
 #' is an expression from line 10 column 3 to line 12 column 4 of `R/foo.R`
 #' (see [as.data.frame.coverage()] for the meaning of each number). Paths of
 #' installed sources are relative to the package, with a package prefix where
-#' needed to tell traces apart. Use [display_name()] for the file paths as
-#' shown in reports.
+#' needed to tell traces apart. Files sourced from disk by [file_coverage()]
+#' use absolute paths so different spellings of the same path share counts.
+#' Use [display_name()] for the file paths as shown in reports.
 #'
 #' Coverage objects from [package_coverage()] also have the attributes
 #' `package` (information about the package, such as its `package` name and

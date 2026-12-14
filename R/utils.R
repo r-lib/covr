@@ -465,6 +465,39 @@ absolute_path <- function(path) {
   path
 }
 
+# Resolve relative source names where they were read, not where the code runs.
+source_path <- function(filename, wd) {
+  if (is_string(wd) && !is_absolute_path(filename)) {
+    filename <- file.path(wd, filename)
+  }
+  paths <- the$source_paths
+  if (is.null(paths)) {
+    return(absolute_path(filename))
+  }
+  path <- paths[[filename]]
+  if (is.null(path)) {
+    path <- absolute_path(filename)
+    paths[[filename]] <- path
+  }
+  path
+}
+
+# A relative path sourced in another working directory also needs to be
+# disambiguated in reports and exclusions. Don't change the user's srcfile.
+counter_srcref <- function(ref) {
+  src <- attr(ref, "srcfile")
+  if (
+    isTRUE(src$isFile) &&
+      !identical(src$wd, the$source_dir) &&
+      is_string(src$filename) &&
+      !is_absolute_path(src$filename)
+  ) {
+    path <- source_path(src$filename, src$wd)
+    attr(ref, "srcfile") <- srcfilealias(path, src)
+  }
+  ref
+}
+
 # The (normalized, absolute) `path` that doesn't exist, with the symlinks of its
 # deepest directory that exists resolved.
 resolve_missing <- function(path) {

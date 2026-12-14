@@ -41,9 +41,9 @@ written in the loop itself, or in the arguments of \verb{\{}, \code{(}, \code{if
 \code{switch()}, \code{&&}, \code{||}, assignments, \code{try()}, \code{tryCatch()},
 \code{withCallingHandlers()}, \code{suppressWarnings()}, \code{suppressMessages()},
 \code{invisible()}, \code{identity()} and \verb{withr::with_*()}, or inside \code{.()} in
-\code{bquote()}. A \code{break} in an argument of any other call, e.g. in
-\code{eval(quote(break))}, isn't seen, so
-\code{"exit"} can overcount there. An error while a \code{for} loop is left with
+\code{bquote()} (also \code{..()} with \code{splice = TRUE}). A \code{break} in an argument
+of any other call, e.g. in \code{eval(quote(break))}, isn't seen, so \code{"exit"}
+can overcount there. An error while a \code{for} loop is left with
 \code{break}, or a \code{next} or \code{break} in the \code{finally} of \code{tryCatch()}, can
 make \code{"exit"} undercount.
 }

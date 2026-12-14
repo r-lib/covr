@@ -134,7 +134,18 @@ local_anonymous_scope <- function(frame = parent.frame()) {
     )
     untrace_scope(anonymous_scope)
   }
-  withr::defer(untrace_scope(anonymous_scope), envir = frame)
+  # Resolve each source path once per measurement. A later run may read a
+  # different file through the same symlink.
+  the$source_paths <- new.env(parent = emptyenv())
+  the$source_dir <- getwd()
+  withr::defer(
+    {
+      the$source_paths <- NULL
+      the$source_dir <- NULL
+      untrace_scope(anonymous_scope)
+    },
+    envir = frame
+  )
 }
 
 # Undo the tracing of one scope, or of all scopes if `scope` is `NULL`: restore
