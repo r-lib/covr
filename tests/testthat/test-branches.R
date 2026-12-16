@@ -922,6 +922,7 @@ test_that("loops in code with tabs and non-ASCII text have branches", {
 })
 
 test_that("a file name with a carriage return keeps its line counts", {
+  skip_on_os("windows") # Windows file names can't contain a carriage return
   withr::local_options(covr.branch_coverage = FALSE)
   dir <- withr::local_tempdir()
   src <- file.path(dir, "a\rb.R")
