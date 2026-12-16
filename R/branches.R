@@ -1,14 +1,15 @@
 #' Branch coverage
 #'
 #' By setting `options(covr.branch_coverage = TRUE)` before measuring
-#' coverage, covr also records which branches of each `if` and `switch()` in R
-#' code were taken. Line and expression coverage are the same as without it.
-#' Branch coverage is experimental: what counts as a branch, and how branches
-#' are stored and reported, may change.
+#' coverage, covr also records which branches of each *decision* in R code
+#' were taken. The decisions are `if`, `switch()`, `for` and `while`, each
+#' with two or more branches. Line and expression coverage are the same as
+#' without it. Branch coverage is experimental: what counts as a branch, and
+#' how branches are stored and reported, may change.
 #'
 #' The option is read when the code is instrumented, so it has no cost when it
-#' is not set. When it is set, every `if` and `switch()` that runs calls a
-#' function of covr, which makes the code slower.
+#' is not set. When it is set, every decision that runs also counts its
+#' branches, which makes the code slower.
 #'
 #' @section Branches:
 #'
@@ -23,22 +24,37 @@
 #'   without a default arm has another branch, `"<no match>"`, taken when no
 #'   arm matches, including a number that selects no arm. A `switch()` with
 #'   arms in `...` has no branches.
+#' * A `for` or `while` loop has two branches, `"body"`, taken each time the
+#'   loop runs its body, and `"exit"`, taken when the loop finishes: a `for`
+#'   loop at the end of its sequence, and a `while` loop when its condition
+#'   is `FALSE`. Leaving a loop with `break`, `return()` or an error doesn't
+#'   take `"exit"`. As most `for` loops run to the end of their sequence, the
+#'   `"body"` branch usually tells more: it is missed by a loop whose body
+#'   never ran. For a `for` loop, `break` is only recognised where it is
+#'   written in the loop itself, or in the arguments of `{`, `(`, `if`,
+#'   `switch()`, `&&`, `||`, assignments, `try()`, `tryCatch()`,
+#'   `withCallingHandlers()`, `suppressWarnings()`, `suppressMessages()`,
+#'   `invisible()`, `identity()` and `withr::with_*()`. A `break` in an
+#'   argument of any other call, e.g. in `eval(quote(break))`, isn't seen, so
+#'   `"exit"` can overcount there. An error while a `for` loop is left with
+#'   `break`, or a `next` or `break` in the `finally` of `tryCatch()`, can
+#'   make `"exit"` undercount.
 #'
-#' `&&`, `||` and loops have no branches, nor does compiled code.
+#' `&&`, `||`, `repeat` and `while (TRUE)` loops have no branches, nor does
+#' compiled code.
 #'
-#' If the line where an `if` or `switch()` starts is excluded, e.g. with
-#' `# nocov` (see [exclusions]), all its branches are excluded too.
+#' If the line where a decision starts is excluded, e.g. with `# nocov` (see
+#' [exclusions]), all its branches are excluded too.
 #'
 #' @section Results:
 #'
 #' The branches are in the `branches` attribute of the coverage object, a list
-#' with an element for each `if` and `switch()`, named like the elements of
-#' the coverage object (see [coverage]). Each is a list with the `srcref` of
-#' the `if` or `switch()`, its `functions`, the `labels` of its branches, and
-#' `value`, the number of times each branch was taken. Use
-#' `tally_coverage(by = "branch")` for a data frame with one row for each
-#' branch, and `percent_coverage(by = "branch")` for the percentage of
-#' branches taken.
+#' with an element for each decision, named like the elements of the coverage
+#' object (see [coverage]). Each is a list with the `srcref` of the decision,
+#' its `functions`, the `labels` of its branches, and `value`, the number of
+#' times each branch was taken. Use `tally_coverage(by = "branch")` for a data
+#' frame with one row for each branch, and `percent_coverage(by = "branch")`
+#' for the percentage of branches taken.
 #'
 #' [report()], [file_report()], [lcov()], [cobertura()], [sonarqube()],
 #' [codecov()] and [coveralls()] include the branches. The reports show the
@@ -63,13 +79,15 @@ NULL
 # Branch coverage of R code (#279), enabled with
 # `options(covr.branch_coverage = TRUE)` when the code is instrumented.
 #
-# Each decision (an `if` or `switch` call) has an entry in the environment
-# `.counters$branches`, keyed like a counter by the srcref of the decision,
-# holding its `srcref`, `functions`, the `labels` of its branches and their
-# counts in `value`. The `branches` element of the counters is handled like
-# their `tests` element: it is saved in trace files, merged by
-# `merge_coverage()`, and becomes the `branches` attribute of the coverage
-# object.
+# Each decision has an entry in the environment `.counters$branches`, keyed
+# like a counter by the srcref of the decision, holding its `srcref`,
+# `functions`, the `labels` of its branches and their counts in `value`. The
+# `branches` element of the counters is handled like their `tests` element: it
+# is saved in trace files, merged by `merge_coverage()`, and becomes the
+# `branches` attribute of the coverage object.
+#
+# Branches that are taken in hot code (the arms of loops) are counted in C like
+# the traces (see `arm_count()`), and added to `value` by `sync_counts()`.
 
 # Add branch counters to `traced`, the instrumented version of the decision
 # `x` whose srcref is `src_ref`.
@@ -78,22 +96,205 @@ trace_branches <- function(traced, x, src_ref, parent_functions) {
     as.character(x[[1L]]),
     "if" = trace_if(traced, src_ref, parent_functions),
     "switch" = trace_switch(traced, x, src_ref, parent_functions),
+    "while" = trace_while(traced, x, src_ref, parent_functions),
+    "for" = trace_for(traced, src_ref, parent_functions),
     traced
   )
 }
 
-# `if (cond)` becomes `if (covr:::branch(key, cond))`, which also counts the
-# implicit `else` of an `if` without one.
+# `if (cond)` and `while (cond)` become
+# `if (.Call(covr:::covr_branch, keys, cond))`, which counts the first arm if
+# `cond` is true and the second if it is false (see `branch_call()`). For `if`
+# this also counts the implicit `else` of an `if` without one, and for `while`
+# it counts `"exit"` only when the loop finishes, so `break`, `return()` and
+# errors need no handling. A literal `while (TRUE)` loop has no `"exit"` that
+# could be taken, like `repeat`.
 trace_if <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("TRUE", "FALSE"))
-  traced[[2L]] <- as.call(list(covr_call("branch"), key, traced[[2L]]))
+  traced[[2L]] <- branch_call(key, traced[[2L]])
   traced
 }
 
-# Each arm of a `switch()` counts its branch before it is evaluated. Arms that
-# fall through to the next arm (`a = , b = 2`) share its branch, as they can't
-# be told apart without re-implementing the matching of `switch()`. A
-# `switch()` without a default gets one, `covr:::branch_miss(key)`, which
+trace_while <- function(traced, x, src_ref, parent_functions) {
+  if (isTRUE(x[[2L]])) {
+    return(traced)
+  }
+  key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  traced[[2L]] <- branch_call(key, traced[[2L]])
+  traced
+}
+
+# A call of `covr_branch()` (src/count.c) for the condition `cond` of the
+# decision `key`, counting its arms under their `arm_count()` keys.
+branch_call <- function(key, cond) {
+  as.call(list(
+    the$dot_call %||% as.symbol(".Call"),
+    covr_call("covr_branch"),
+    paste0(key, "\r", 1:2),
+    cond
+  ))
+}
+
+# A `for` loop counts `"body"` (arm 1) at the start of its body and `"exit"`
+# (arm 2) just after the loop, which `break` also jumps to. So each `break` of
+# the loop is rewritten to take that count back first, `{ <arm -2>; break }`,
+# and a loop left with `break` nets no `"exit"`, without any state to tell how
+# the loop ended. `return()` and errors skip both. Only code that runs while
+# `break` leaves the loop, e.g. the `finally` of `tryCatch()`, can come in
+# between, and only an error or a jump in it miscounts. The loop is followed by
+# `covr:::count_invisible()`, which returns `invisible(NULL)` like the loop.
+trace_for <- function(traced, src_ref, parent_functions) {
+  key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  traced[[4L]] <- call(
+    "{",
+    arm_count(key, 1L),
+    rewrite_breaks(traced[[4L]], arm_count(key, -2L))
+  )
+  call(
+    "{",
+    traced,
+    as.call(list(covr_call("count_invisible"), paste0(key, "\r", 2L)))
+  )
+}
+
+# Calls whose arguments are evaluated as code of the loop they are written in,
+# so a `break` in them leaves the loop. Other calls, e.g. `quote()`, `bquote()`,
+# `substitute()` or functions that capture their arguments, are left as they
+# are, as rewriting an expression they capture would change it. A `break` in an
+# argument of those isn't seen.
+loop_code_calls <- c(
+  "{",
+  "(",
+  "if",
+  "switch",
+  "&&",
+  "||",
+  "<-",
+  "=",
+  "<<-",
+  "try",
+  "tryCatch",
+  "withCallingHandlers",
+  "suppressWarnings",
+  "suppressMessages",
+  "invisible",
+  "identity"
+)
+
+# Whether `head` is `withr::with_*`.
+is_withr_call <- function(head) {
+  is.call(head) &&
+    length(head) == 3L &&
+    identical(head[[1L]], as.symbol("::")) &&
+    identical(head[[2L]], as.symbol("withr")) &&
+    is.symbol(head[[3L]]) &&
+    startsWith(as.character(head[[3L]]), "with_")
+}
+
+# Precede each `break` in `x` that leaves the loop `x` is in by `count`.
+rewrite_breaks <- function(x, count) {
+  if (!is.call(x)) {
+    return(x)
+  }
+  head <- x[[1L]]
+  if (identical(head, as.symbol("break")) && length(x) == 1L) {
+    return(call("{", count, x))
+  }
+  name <- base_call_name(head)
+  if (!is.null(name) && name == "for") {
+    # Only a `break` in the sequence of a nested `for` leaves this loop.
+    if (length(x) >= 3L && !is_missing_arg(x[[3L]])) {
+      x[3L] <- list(rewrite_breaks(x[[3L]], count))
+    }
+    return(x)
+  }
+  if (!is_withr_call(head) && !(!is.null(name) && name %in% loop_code_calls)) {
+    return(x)
+  }
+  for (i in seq_along(x)) {
+    if (!is_missing_arg(x[[i]])) {
+      x[i] <- list(rewrite_breaks(x[[i]], count))
+    }
+  }
+  x
+}
+
+# The name of the function `head` calls, if it is a symbol or `base::` one.
+base_call_name <- function(head) {
+  if (is.symbol(head)) {
+    return(as.character(head))
+  }
+  if (
+    is.call(head) &&
+      length(head) == 3L &&
+      (identical(head[[1L]], as.symbol("::")) ||
+        identical(head[[1L]], as.symbol(":::"))) &&
+      identical(head[[2L]], as.symbol("base")) &&
+      is.symbol(head[[3L]])
+  ) {
+    as.character(head[[3L]])
+  }
+}
+
+# A call counting arm `i` of the decision `key` in C, like a trace (see
+# `count_call()`), under the key `"<key>\r<i>"`. A negative `i` takes a count
+# of arm `-i` back. `new_branch()` registers the keys.
+arm_count <- function(key, i) {
+  count_call(paste0(key, "\r", i))
+}
+
+arm_keys <- function(key, n) {
+  paste0(key, "\r", c(seq_len(n), -seq_len(n)))
+}
+
+# Whether keys are those of arms held in C (see `arm_count()`): a key ends in
+# a carriage return and an arm, which can be negative. The key of a decision
+# and of a trace can contain a carriage return in their file name.
+is_arm_key <- function(keys) {
+  grepl("\r-?[0-9]+$", keys)
+}
+
+# Add the counts of arms held in C, named by their `arm_count()` keys, to the
+# values of their decisions. A `break` takes back an `"exit"` that is counted
+# after its loop, so a value is negative while a `break` is leaving its loop,
+# if counts are added in between. It is only clamped to zero where values are
+# presented, see `clamp_branches()`.
+add_arm_counts <- function(counts) {
+  branches <- .counters$branches
+  if (is.null(branches)) {
+    return(invisible())
+  }
+  keys <- names(counts)
+  arms <- as.integer(sub("^.*\r", "", keys))
+  keys <- sub("\r-?[0-9]+$", "", keys)
+  for (j in seq_along(counts)) {
+    entry <- branches[[keys[[j]]]]
+    if (is.null(entry)) {
+      next
+    }
+    i <- arms[[j]]
+    entry$value[[abs(i)]] <- entry$value[[abs(i)]] + sign(i) * counts[[j]]
+    branches[[keys[[j]]]] <- entry
+  }
+  invisible()
+}
+
+# The decisions `branches` (from `as_branch_list()`) with their values not
+# below zero, for the coverage object.
+clamp_branches <- function(branches) {
+  if (is.null(branches)) {
+    return(NULL)
+  }
+  lapply(branches, function(entry) {
+    entry$value <- pmax(entry$value, 0)
+    entry
+  })
+}
+
+# Each arm of a `switch()` counts its branch in C before it is evaluated. Arms
+# that fall through to the next arm (`a = , b = 2`) share its branch, as they
+# can't be told apart without re-implementing the matching of `switch()`. A
+# `switch()` without a default gets one, `covr:::count_invisible(arm)`, which
 # counts the "no match" branch and returns `invisible(NULL)` like a `switch()`
 # without a match.
 trace_switch <- function(traced, x, src_ref, parent_functions) {
@@ -126,6 +327,7 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
     labels <- c(labels, "<no match>")
   }
   key <- new_branch(src_ref, parent_functions, unname(labels))
+  miss <- paste0(key, "\r", length(labels))
 
   for (i in which(!empty)) {
     traced[[i + 2L]] <- call(
@@ -133,23 +335,25 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
       TRUE,
       call(
         "{",
-        as.call(list(covr_call("branch_arm"), key, group[[i]])),
+        arm_count(key, group[[i]]),
         traced[[i + 2L]]
       )
     )
   }
   if (add_default) {
     # The added default only catches a numeric `EXPR` of `n + 1`, so
-    # `branch_switch()` counts the other numbers that select no arm.
+    # `covr_switch()` (src/count.c) counts the other numbers that select no
+    # arm.
     traced[[2L]] <- as.call(list(
-      covr_call("branch_switch"),
-      key,
+      the$dot_call %||% as.symbol(".Call"),
+      covr_call("covr_switch"),
+      miss,
       traced[[2L]],
       n
     ))
     traced <- as.call(c(
       as.list(traced),
-      list(as.call(list(covr_call("branch_miss"), key)))
+      list(as.call(list(covr_call("count_invisible"), miss)))
     ))
   }
   traced
@@ -182,42 +386,18 @@ new_branch <- function(src_ref, parent_functions, labels) {
     labels = labels,
     value = value
   )
+  register_count(arm_keys(key, length(labels)))
   key
 }
 
-# Records which branch of an `if` is taken and returns `cond` unchanged, so
-# `if` signals its own errors and warnings for conditions that are `NA`,
-# have length zero or more than one, or can't be interpreted as logical.
-# Nothing is recorded for these conditions, or if `cond` signals an error.
-branch <- function(key, cond) {
-  # Runs for every `if`, so the common case of `TRUE` or `FALSE` avoids
-  # calling other closures, including `record_branch()`. Objects take the
-  # slow path, as `length()` and `is.na()` would dispatch on their class,
-  # which `if` doesn't.
-  i <- if (
-    is.logical(cond) && !is.object(cond) && length(cond) == 1L && !is.na(cond)
-  ) {
-    if (cond) 1L else 2L
-  } else {
-    branch_index(cond)
-  }
-  if (!is.na(i)) {
-    branches <- .counters$branches
-    entry <- branches[[key]]
-    if (!is.null(entry)) {
-      entry$value[[i]] <- entry$value[[i]] + 1
-      branches[[key]] <- entry
-    }
-  }
-  cond
-}
-
-# The branch `if` takes for a condition other than `TRUE` or `FALSE`, e.g. a
-# number, a string such as `"true"` or a factor, or `NA` if it signals an
-# error. A condition whose length isn't one is an error since R 4.2.0, and
-# before that only a warning, but `if` here would be in covr's code, which R
-# CMD check of covr makes abort with `_R_CHECK_LENGTH_1_CONDITION_`, so
-# nothing is recorded for it. `unclass()` avoids dispatching `length()`.
+# The branch `if` or `while` takes for a condition other than `TRUE` or
+# `FALSE`, e.g. a number, a string such as `"true"` or a factor, or `NA` if it
+# signals an error, which `covr_branch()` calls R for. Nothing is recorded for
+# conditions that `if` rejects, which signal their own errors and warnings. A
+# condition whose length isn't one is an error since R 4.2.0, and before that
+# only a warning, but `if` here would be in covr's code, which R CMD check of
+# covr makes abort with `_R_CHECK_LENGTH_1_CONDITION_`, so nothing is recorded
+# for it. `unclass()` avoids dispatching `length()`.
 branch_index <- function(cond) {
   if (length(unclass(cond)) != 1L) {
     return(NA_integer_)
@@ -228,43 +408,29 @@ branch_index <- function(cond) {
   )
 }
 
-branch_arm <- function(key, i) {
-  record_branch(key, i)
-}
-
-branch_miss <- function(key) {
-  record_branch(key, length(.counters$branches[[key]]$value))
+# Counts the arm `arm` (an `arm_count()` key) and returns `invisible(NULL)`,
+# like the loop it ends or a `switch()` without a match.
+count_invisible <- function(arm) {
+  .Call(covr_count, arm)
   invisible(NULL)
 }
 
-# Counts the "no match" branch of a `switch()` with `n` arms and an added
-# default for a non-character `EXPR` that selects no arm, e.g. `0` or `NA`,
-# and returns `expr` unchanged. `switch()` itself finds whether it selects an
+# Whether the non-character `EXPR` `expr` of a `switch()` with `n` arms and an
+# added default selects no arm, for `EXPR`s other than plain numbers, which
+# `covr_switch()` checks itself. `switch()` itself finds whether it selects an
 # arm, so `EXPR` is converted as `switch()` does it. An `EXPR` of `n + 1`
-# selects the added default, which counts it. Only atomic vectors are
-# checked, as other objects can't be inlined in the call.
-branch_switch <- function(key, expr, n) {
-  if (is.atomic(expr) && !is.character(expr)) {
-    probe <- as.call(c(as.name("switch"), list(expr), rep(list(TRUE), n + 1L)))
-    selected <- tryCatch(
-      suppressWarnings(eval(probe, baseenv())),
-      error = function(e) TRUE
-    )
-    if (is.null(selected)) {
-      branch_miss(key)
-    }
+# selects the added default, which counts it. Only atomic vectors are checked,
+# as other objects can't be inlined in the call.
+switch_misses <- function(expr, n) {
+  if (!is.atomic(expr) || is.character(expr)) {
+    return(FALSE)
   }
-  expr
-}
-
-record_branch <- function(key, i) {
-  branches <- .counters$branches
-  entry <- branches[[key]]
-  if (!is.null(entry)) {
-    entry$value[[i]] <- entry$value[[i]] + 1
-    branches[[key]] <- entry
-  }
-  invisible()
+  probe <- as.call(c(as.name("switch"), list(expr), rep(list(TRUE), n + 1L)))
+  selected <- tryCatch(
+    suppressWarnings(eval(probe, baseenv())),
+    error = function(e) TRUE
+  )
+  is.null(selected)
 }
 
 zero_branches <- function(scope = NULL) {
@@ -405,10 +571,10 @@ tally_branches <- function(x) {
   df
 }
 
-# The index of each `if` and `switch()` among those on its line, from zero in
-# the order they start, for the branches `df` from `tally_branches()` (which
-# sorts them by file, line and column). This is the "block" of LCOV and
-# Coveralls.
+# The index of each decision (`if`, `switch()`, `for` or `while`) among those
+# on its line, from zero in the order they start, for the branches `df` from
+# `tally_branches()` (which sorts them by file, line and column). This is the
+# "block" of LCOV and Coveralls.
 branch_blocks <- function(df) {
   id <- paste(df$filename, df$line, df$column, sep = "\r")
   decision <- match(id, unique(id))

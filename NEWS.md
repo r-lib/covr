@@ -1,5 +1,13 @@
 # covr (development version)
 
+* Experimental branch coverage (`options(covr.branch_coverage = TRUE)`) now
+  also records `"body"` and `"exit"` branches for `for` and `while` loops. See
+  `?covr.branch_coverage`.
+
+* Branch coverage is now several times faster: the branches of `if`,
+  `switch()` and loops are counted in C, like lines, so measuring them costs
+  about as much as line coverage.
+
 # covr 4.1.0
 
 covr can now measure the coverage of several packages together (e.g. the
