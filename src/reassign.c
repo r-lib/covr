@@ -175,23 +175,104 @@ SEXP covr_weakref(SEXP x) {
 // The environment referenced by `ref`, or `NULL` if it was garbage collected.
 SEXP covr_weakref_key(SEXP ref) { return R_WeakRefKey(ref); }
 
-static Rboolean has_closure(SEXP x) {
-  switch (TYPEOF(x)) {
-  case CLOSXP:
-    return TRUE;
-  case LANGSXP:
-    for (; x != R_NilValue; x = CDR(x)) {
-      if (has_closure(CAR(x))) return TRUE;
-    }
-    return FALSE;
-  default:
-    return FALSE;
+#if R_VERSION < R_Version(4, 5, 0)
+#define R_ClosureEnv(x) CLOENV(x)
+#endif
+
+#if R_VERSION < R_Version(4, 6, 0)
+// Backport from "Writing R Extensions"
+static SEXP R_mapAttrib(SEXP x, SEXP (*FUN)(SEXP, SEXP, void *), void *data) {
+  PROTECT_INDEX api;
+  SEXP a = ATTRIB(x);
+  SEXP val = NULL;
+
+  PROTECT_WITH_INDEX(a, &api);
+  while (a != R_NilValue) {
+    SEXP tag = PROTECT(TAG(a));
+    SEXP attr = PROTECT(CAR(a));
+    val = FUN(tag, attr, data);
+    UNPROTECT(2);
+    if (val != NULL) break;
+    REPROTECT(a = CDR(a), api);
   }
+  UNPROTECT(1);
+  return val;
+}
+#endif
+
+static SEXP srcref_sym, srcfile_sym, whole_srcref_sym;
+
+static Rboolean has_env(SEXP x);
+
+static SEXP attr_has_env(SEXP tag, SEXP value, void *data) {
+  if (tag == srcref_sym || tag == srcfile_sym || tag == whole_srcref_sym) {
+    return NULL;
+  }
+  // any non-NULL value stops the iteration
+  return has_env(value) ? value : NULL;
 }
 
-// Whether `x` is a function (other than a primitive), or a call containing one
-// in any of its nested calls.
-SEXP covr_has_closure(SEXP x) { return ScalarLogical(has_closure(x)); }
+static Rboolean has_env(SEXP x) {
+  switch (TYPEOF(x)) {
+  case ENVSXP:
+    return x != R_EmptyEnv;
+  case CLOSXP:
+    if (R_ClosureEnv(x) != R_EmptyEnv) return TRUE;
+    break;
+  case LANGSXP:
+  case LISTSXP:
+    for (SEXP node = x; node != R_NilValue; node = CDR(node)) {
+      if (has_env(CAR(node))) return TRUE;
+    }
+    break;
+  case VECSXP:
+  case EXPRSXP:
+    for (R_xlen_t i = 0, n = XLENGTH(x); i < n; i++) {
+      if (has_env(VECTOR_ELT(x, i))) return TRUE;
+    }
+    break;
+  default:
+    break;
+  }
+  return R_mapAttrib(x, attr_has_env, NULL) != NULL;
+}
+
+// Whether `x` is an environment other than the empty environment, a function
+// whose environment isn't the empty environment, or holds one in its elements
+// (if it is a call, pairlist or list) or attributes, at any depth. Source
+// references are skipped, as their `srcfile` environment is needed to report
+// the test.
+SEXP covr_has_env(SEXP x) { return ScalarLogical(has_env(x)); }
+
+// The 1-based indices of the elements of the call, pairlist or list `x` for
+// which `has_env()` is TRUE.
+SEXP covr_env_elements(SEXP x) {
+  R_xlen_t n = xlength(x);
+  SEXP out = PROTECT(allocVector(INTSXP, n));
+  int *p = INTEGER(out);
+  R_xlen_t k = 0;
+  switch (TYPEOF(x)) {
+  case LANGSXP:
+  case LISTSXP: {
+    int i = 1;
+    for (SEXP node = x; node != R_NilValue; node = CDR(node), i++) {
+      if (has_env(CAR(node))) p[k++] = i;
+    }
+    break;
+  }
+  case VECSXP:
+  case EXPRSXP:
+    for (R_xlen_t i = 0; i < n; i++) {
+      if (has_env(VECTOR_ELT(x, i))) p[k++] = (int)(i + 1);
+    }
+    break;
+  default:
+    break;
+  }
+  out = xlengthgets(out, k);
+  UNPROTECT(1);
+  return out;
+}
 
 /* .Call calls */
 extern SEXP covr_duplicate_(SEXP);
@@ -200,7 +281,8 @@ extern SEXP covr_address(SEXP);
 extern SEXP covr_is_unforced_promise(SEXP, SEXP);
 extern SEXP covr_weakref(SEXP);
 extern SEXP covr_weakref_key(SEXP);
-extern SEXP covr_has_closure(SEXP);
+extern SEXP covr_has_env(SEXP);
+extern SEXP covr_env_elements(SEXP);
 extern SEXP covr_counter_add(SEXP);
 extern SEXP covr_count(SEXP);
 extern SEXP covr_count_auto(SEXP);
@@ -216,7 +298,8 @@ static const R_CallMethodDef CallEntries[] = {
     {"covr_is_unforced_promise", (DL_FUNC)&covr_is_unforced_promise, 2},
     {"covr_weakref", (DL_FUNC)&covr_weakref, 1},
     {"covr_weakref_key", (DL_FUNC)&covr_weakref_key, 1},
-    {"covr_has_closure", (DL_FUNC)&covr_has_closure, 1},
+    {"covr_has_env", (DL_FUNC)&covr_has_env, 1},
+    {"covr_env_elements", (DL_FUNC)&covr_env_elements, 1},
     {"covr_counter_add", (DL_FUNC)&covr_counter_add, 1},
     {"covr_count", (DL_FUNC)&covr_count, 1},
     {"covr_count_auto", (DL_FUNC)&covr_count_auto, 1},
@@ -229,4 +312,7 @@ static const R_CallMethodDef CallEntries[] = {
 void R_init_covr(DllInfo *dll) {
   R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
   R_useDynamicSymbols(dll, FALSE);
+  srcref_sym = install("srcref");
+  srcfile_sym = install("srcfile");
+  whole_srcref_sym = install("wholeSrcref");
 }
