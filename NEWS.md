@@ -1,5 +1,12 @@
 # covr (development version)
 
+* With `options(covr.record_tests = TRUE)`, the recorded tests no longer keep
+  environments passed in calls, e.g. a Shiny session passed to a render
+  function, or held in the attributes of functions. They are replaced with the
+  empty environment, as the environments of functions already were. These
+  could make the trace of each Shiny app process hundreds of megabytes, so
+  saving it could time out and lose its coverage (#805).
+
 * Experimental branch coverage (`options(covr.branch_coverage = TRUE)`) now
   also records `"body"` and `"exit"` branches for `for` and `while` loops. See
   `?covr.branch_coverage`.
