@@ -480,10 +480,7 @@ current_test_key <- function() {
   if (!inherits(.current_test$src, "srcref")) {
     return("")
   }
-  file.path(
-    dirname(get_source_filename(.current_test$src, normalize = TRUE)),
-    key(.current_test$src)
-  )
+  key(.current_test$src, normalize = TRUE)
 }
 
 # Retrieve the index for the test in `.counters$tests`

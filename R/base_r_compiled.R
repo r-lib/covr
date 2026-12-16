@@ -176,18 +176,12 @@ base_r_compiled_coverage <- function(
 
   files <- split(lines, factor(lines$file, unique(lines$file)))
   res <- lapply(files, function(x) {
-    res <- line_coverages(
+    line_coverages(
       x$file[[1]],
       list(line = x$line),
       x$count,
       rep(NA_character_, nrow(x))
     )
-    # R has many files with the same name in different directories, e.g.
-    # `init.c`, so the traces are named by the whole path of the file, not just
-    # its name, or they would be merged by `c()`.
-    suffix <- sub("^.*?((?::[0-9]+){8})$", "\\1", names(res), perl = TRUE)
-    names(res) <- paste0(x$file[[1]], suffix)
-    res
   })
   res <- unlist(unname(res), recursive = FALSE)
   step("srcrefs")

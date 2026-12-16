@@ -23,7 +23,7 @@
 #'   `"<default>"`, or with its position if all arms are unnamed. A `switch()`
 #'   without a default arm has another branch, `"<no match>"`, taken when no
 #'   arm matches, including a number that selects no arm. A `switch()` with
-#'   arms in `...` has no branches.
+#'   `...` as its selector or as an arm has no branches.
 #' * A `for` or `while` loop has two branches, `"body"`, taken each time the
 #'   loop runs its body, and `"exit"`, taken when the loop finishes: a `for`
 #'   loop at the end of its sequence, and a `while` loop when its condition
@@ -34,9 +34,10 @@
 #'   written in the loop itself, or in the arguments of `{`, `(`, `if`,
 #'   `switch()`, `&&`, `||`, assignments, `try()`, `tryCatch()`,
 #'   `withCallingHandlers()`, `suppressWarnings()`, `suppressMessages()`,
-#'   `invisible()`, `identity()` and `withr::with_*()`. A `break` in an
-#'   argument of any other call, e.g. in `eval(quote(break))`, isn't seen, so
-#'   `"exit"` can overcount there. An error while a `for` loop is left with
+#'   `invisible()`, `identity()` and `withr::with_*()`, or inside `.()` in
+#'   `bquote()` (also `..()` with `splice = TRUE`). A `break` in an argument
+#'   of any other call, e.g. in `eval(quote(break))`, isn't seen, so `"exit"`
+#'   can overcount there. An error while a `for` loop is left with
 #'   `break`, or a `next` or `break` in the `finally` of `tryCatch()`, can
 #'   make `"exit"` undercount.
 #'
@@ -145,6 +146,13 @@ branch_call <- function(key, cond) {
 # `covr:::count_invisible()`, which returns `invisible(NULL)` like the loop.
 trace_for <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("body", "exit"))
+  # R's compiler skips nested `for` calls when deciding whether the outer
+  # loop needs a jump context. A jump in the sequence targets that outer
+  # loop, and in a `.Call()` argument it can't compile to a direct goto.
+  # Qualifying the inner `for` makes the compiler inspect its arguments.
+  if (any(c("break", "next") %in% all.names(traced[[3L]]))) {
+    traced[[1L]] <- quote(base::`for`)
+  }
   traced[[4L]] <- call(
     "{",
     arm_count(key, 1L),
@@ -158,7 +166,7 @@ trace_for <- function(traced, src_ref, parent_functions) {
 }
 
 # Calls whose arguments are evaluated as code of the loop they are written in,
-# so a `break` in them leaves the loop. Other calls, e.g. `quote()`, `bquote()`,
+# so a `break` in them leaves the loop. Other calls, e.g. `quote()`,
 # `substitute()` or functions that capture their arguments, are left as they
 # are, as rewriting an expression they capture would change it. A `break` in an
 # argument of those isn't seen.
@@ -197,15 +205,44 @@ rewrite_breaks <- function(x, count) {
     return(x)
   }
   head <- x[[1L]]
-  if (identical(head, as.symbol("break")) && length(x) == 1L) {
+  name <- base_call_name(head)
+  if (identical(name, "break") && length(x) == 1L) {
     return(call("{", count, x))
   }
-  name <- base_call_name(head)
+  if (identical(name, "bquote")) {
+    quotation <- quotation_call(x)
+    if (is.null(quotation)) {
+      return(x)
+    }
+    for (i in seq_along(x)[-1L]) {
+      if (is_missing_arg(x[[i]])) {
+        next
+      }
+      x[i] <- list(
+        if (i %in% quotation$quoted) {
+          rewrite_unquotes(x[[i]], count, quotation$splice)
+        } else {
+          rewrite_breaks(x[[i]], count)
+        }
+      )
+    }
+    return(x)
+  }
   if (!is.null(name) && name == "for") {
     # Only a `break` in the sequence of a nested `for` leaves this loop.
     if (length(x) >= 3L && !is_missing_arg(x[[3L]])) {
       x[3L] <- list(rewrite_breaks(x[[3L]], count))
     }
+    return(x)
+  }
+  # The condition or selector inside our own `.Call()` is still loop code.
+  if (
+    identical(name, ".Call") &&
+      length(x) >= 4L &&
+      (identical(x[[2L]], covr_call("covr_branch")) ||
+        identical(x[[2L]], covr_call("covr_switch")))
+  ) {
+    x[4L] <- list(rewrite_breaks(x[[4L]], count))
     return(x)
   }
   if (!is_withr_call(head) && !(!is.null(name) && name %in% loop_code_calls)) {
@@ -217,6 +254,59 @@ rewrite_breaks <- function(x, count) {
     }
   }
   x
+}
+
+# `bquote()` traverses its quoted expression, evaluating only the argument
+# of each `.()` (and `..()` if `splice` is `TRUE`) in the caller. Leave the
+# rest (including quoted breaks) alone.
+rewrite_unquotes <- function(x, count, splice) {
+  if (is_unquote_call(x, splice)) {
+    if (length(x) > 1L && !is_missing_arg(x[[2L]])) {
+      x[2L] <- list(rewrite_breaks(x[[2L]], count))
+    }
+  } else if (is.call(x) || is.pairlist(x)) {
+    for (i in seq_along(x)) {
+      if (!is_missing_arg(x[[i]])) {
+        x[i] <- list(rewrite_unquotes(x[[i]], count, splice))
+      }
+    }
+  }
+  x
+}
+
+# Whether `x` is a call `bquote()` evaluates the argument of, `.()` or, if it
+# splices, `..()`.
+is_unquote_call <- function(x, splice) {
+  is.call(x) &&
+    (identical(x[[1L]], as.symbol(".")) ||
+      (isTRUE(splice) && identical(x[[1L]], as.symbol(".."))))
+}
+
+# Positions that are quoted, and for `bquote()` whether `..()` is spliced.
+# Match positions rather than expressions so even `...` is never evaluated.
+quotation_call <- function(x) {
+  name <- base_call_name(x[[1L]])
+  if (is.null(name) || length(x) < 2L) {
+    return(NULL)
+  }
+  if (name %in% c("quote", "expression", "alist")) {
+    return(list(quoted = seq_along(x)[-1L]))
+  }
+  if (!name %in% c("bquote", "substitute")) {
+    return(NULL)
+  }
+  fun <- if (name == "bquote") base::bquote else args(base::substitute)
+  positions <- x
+  positions[-1L] <- as.list(seq_along(x)[-1L])
+  matched <- tryCatch(match.call(fun, positions), error = function(e) NULL)
+  if (is.null(matched)) {
+    return(NULL)
+  }
+  matched <- as.list(matched)
+  splice <- if (name == "bquote") {
+    !is.null(matched$splice) && identical(x[[matched$splice]], TRUE)
+  }
+  list(quoted = matched$expr, splice = splice)
 }
 
 # The name of the function `head` calls, if it is a symbol or `base::` one.
@@ -304,9 +394,15 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
     return(traced)
   }
   # The arms in `...` are unknown, and a last arm without a body has no code
-  # to count it.
+  # to count it. `switch()` doesn't expand a `...` `EXPR`, but `.Call()` would.
   empty <- vlapply(arms, is_missing_arg)
-  if (empty[[n]] || any(vlapply(arms, identical, as.symbol("...")))) {
+  dots <- as.symbol("...")
+  if (
+    empty[[n]] ||
+      any(vlapply(arms, identical, dots)) ||
+      identical(x[[2L]], dots) ||
+      is_missing_arg(x[[2L]])
+  ) {
     return(traced)
   }
 
@@ -349,7 +445,8 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
       covr_call("covr_switch"),
       miss,
       traced[[2L]],
-      n
+      n,
+      as.call(list(quote(base::quote), x))
     ))
     traced <- as.call(c(
       as.list(traced),
@@ -370,7 +467,7 @@ is_missing_arg <- function(x) {
 }
 
 new_branch <- function(src_ref, parent_functions, labels) {
-  key <- paste0(scope_prefix(the$scope), key(src_ref))
+  key <- key(src_ref, scope = the$scope)
   if (is.null(.counters$branches)) {
     .counters$branches <- new.env(parent = emptyenv())
   }
@@ -381,7 +478,7 @@ new_branch <- function(src_ref, parent_functions, labels) {
     value <- numeric(length(labels))
   }
   branches[[key]] <- list(
-    srcref = src_ref,
+    srcref = counter_srcref(src_ref),
     functions = parent_functions,
     labels = labels,
     value = value
@@ -399,11 +496,12 @@ new_branch <- function(src_ref, parent_functions, labels) {
 # covr makes abort with `_R_CHECK_LENGTH_1_CONDITION_`, so nothing is recorded
 # for it. `unclass()` avoids dispatching `length()`.
 branch_index <- function(cond) {
-  if (length(unclass(cond)) != 1L) {
-    return(NA_integer_)
-  }
   tryCatch(
-    suppressWarnings(if (cond) 1L else 2L),
+    if (length(unclass(cond)) != 1L) {
+      NA_integer_
+    } else {
+      suppressWarnings(if (cond) 1L else 2L)
+    },
     error = function(e) NA_integer_
   )
 }
@@ -415,22 +513,10 @@ count_invisible <- function(arm) {
   invisible(NULL)
 }
 
-# Whether the non-character `EXPR` `expr` of a `switch()` with `n` arms and an
-# added default selects no arm, for `EXPR`s other than plain numbers, which
-# `covr_switch()` checks itself. `switch()` itself finds whether it selects an
-# arm, so `EXPR` is converted as `switch()` does it. An `EXPR` of `n + 1`
-# selects the added default, which counts it. Only atomic vectors are checked,
-# as other objects can't be inlined in the call.
-switch_misses <- function(expr, n) {
-  if (!is.atomic(expr) || is.character(expr)) {
-    return(FALSE)
-  }
-  probe <- as.call(c(as.name("switch"), list(expr), rep(list(TRUE), n + 1L)))
-  selected <- tryCatch(
-    suppressWarnings(eval(probe, baseenv())),
-    error = function(e) TRUE
-  )
-  is.null(selected)
+# Get R's own (localized) factor warning for `covr_switch()` to signal
+# with the original switch call. Don't evaluate the original selector twice.
+switch_factor_warning <- function(expr) {
+  tryCatch(switch(expr, NULL), warning = conditionMessage)
 }
 
 zero_branches <- function(scope = NULL) {
@@ -489,7 +575,15 @@ subset_branches <- function(branches, counters) {
     return(branches[0])
   }
   position <- function(refs, line, byte) {
-    vapply(refs, function(x) x$srcref[[line]] * 1e6 + x$srcref[[byte]], 0)
+    vapply(
+      refs,
+      function(x) {
+        # Decisions in a `for` sequence share the counter of its `forcond`.
+        ref <- attr(x$srcref, "forcond") %||% x$srcref
+        ref[[line]] * 1e6 + ref[[byte]]
+      },
+      0
+    )
   }
   counter_files <- srcref_filenames(counters)
   counter_start <- position(counters, 1L, 2L)

@@ -6,13 +6,13 @@ the <- new.env(parent = emptyenv())
 # (`anonymous_scope`). A process can load several instrumented packages, e.g. a
 # package and one that imports it, so each scope has its own traced
 # environment, replacements and counters file in `the$scopes`, and the keys of
-# its traces are prefixed with its name (see `scope_prefix()`), as files of
+# its traces are prefixed with its name (see `key()`), as files of
 # different packages can have the same name. `the$scope` is the scope being
 # traced.
 the$scopes <- new.env(parent = emptyenv())
 
 # The scope of `with_coverage()`, `file_coverage()`, `function_coverage()` and
-# the other in-process APIs. Its keys have no prefix.
+# the other in-process APIs. Its scope name is empty.
 anonymous_scope <- ""
 # The scope of the functions of a Shiny app, which can't be a package name.
 shiny_scope <- "<shiny>"
@@ -134,7 +134,18 @@ local_anonymous_scope <- function(frame = parent.frame()) {
     )
     untrace_scope(anonymous_scope)
   }
-  withr::defer(untrace_scope(anonymous_scope), envir = frame)
+  # Resolve each source path once per measurement. A later run may read a
+  # different file through the same symlink.
+  the$source_paths <- new.env(parent = emptyenv())
+  the$source_dir <- getwd()
+  withr::defer(
+    {
+      the$source_paths <- NULL
+      the$source_dir <- NULL
+      untrace_scope(anonymous_scope)
+    },
+    envir = frame
+  )
 }
 
 # Undo the tracing of one scope, or of all scopes if `scope` is `NULL`: restore
@@ -511,8 +522,7 @@ as_coverage <- function(counters, ...) {
   structure(counters, ..., class = "coverage")
 }
 
-# The keys of the traces of a package start with its name (see
-# `scope_prefix()`), which isn't part of the names of a coverage object. The
+# Strip the scope and its separator from the keys (see `key()`). The
 # prefix is kept on keys that would otherwise have the same name as another
 # trace, e.g. of a file with the same name in another package loaded in the
 # process, as traces are merged by name. Keys can be repeated, e.g. for a
