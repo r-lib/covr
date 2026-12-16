@@ -47,7 +47,7 @@
 #' `tests` attribute with the test calls, see [covr.record_tests].
 #'
 #' With `options(covr.branch_coverage = TRUE)`, coverage objects also have a
-#' `branches` attribute with the branches of each `if` and `switch()`, see
+#' `branches` attribute with the branches of each decision, see
 #' [covr.branch_coverage].
 #'
 #' @examples

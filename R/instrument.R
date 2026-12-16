@@ -299,9 +299,11 @@ instrument_installed_package <- function(pkg_name, lib) {
   # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
   # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
   # directly, as the compiler inlines base functions that the namespace
-  # doesn't define, and counters that record tests don't call `.Call`.
+  # doesn't define. Counters that record tests don't call `.Call`, unless
+  # they count branches, which are counted in C.
   attr(counters, "maskable") <- !compiled &&
-    !isTRUE(getOption("covr.record_tests", FALSE)) &&
+    (!isTRUE(getOption("covr.record_tests", FALSE)) ||
+      !is.null(counters[["branches"]])) &&
     identical(dot_call(ns), as.symbol(".Call"))
   saveRDS(counters, counters_file)
   done <- TRUE
@@ -498,6 +500,14 @@ add_saved_counters <- function(saved) {
     )) {
       branches[[key]] <- saved_branches[[key]]
     }
+  }
+  # The arms of decisions counted in C (see `arm_count()`)
+  branches <- .counters$branches
+  if (is.environment(branches)) {
+    keys <- ls(branches, all.names = TRUE)
+    register_count(unlist(lapply(keys, function(key) {
+      arm_keys(key, length(branches[[key]]$value))
+    })))
   }
   register_count(names(counters)[
     !vapply(counters, function(x) is.null(x$value), logical(1))

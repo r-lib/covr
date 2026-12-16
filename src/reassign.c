@@ -175,23 +175,258 @@ SEXP covr_weakref(SEXP x) {
 // The environment referenced by `ref`, or `NULL` if it was garbage collected.
 SEXP covr_weakref_key(SEXP ref) { return R_WeakRefKey(ref); }
 
-static Rboolean has_closure(SEXP x) {
+#if R_VERSION < R_Version(4, 5, 0)
+#define R_ClosureFormals(x) FORMALS(x)
+#define R_ClosureBody(x) BODY(x)
+#define R_ClosureEnv(x) CLOENV(x)
+
+// Backport from "Writing R Extensions"
+static SEXP R_mkClosure(SEXP formals, SEXP body, SEXP env) {
+  SEXP fun = Rf_allocSExp(CLOSXP);
+  SET_FORMALS(fun, formals);
+  SET_BODY(fun, body);
+  SET_CLOENV(fun, env);
+  return fun;
+}
+#endif
+
+#if R_VERSION < R_Version(4, 6, 0)
+// Backport from "Writing R Extensions"
+static SEXP R_mapAttrib(SEXP x, SEXP (*FUN)(SEXP, SEXP, void *), void *data) {
+  PROTECT_INDEX api;
+  SEXP a = ATTRIB(x);
+  SEXP val = NULL;
+
+  PROTECT_WITH_INDEX(a, &api);
+  while (a != R_NilValue) {
+    SEXP tag = PROTECT(TAG(a));
+    SEXP attr = PROTECT(CAR(a));
+    val = FUN(tag, attr, data);
+    UNPROTECT(2);
+    if (val != NULL) break;
+    REPROTECT(a = CDR(a), api);
+  }
+  UNPROTECT(1);
+  return val;
+}
+#endif
+
+static SEXP srcref_sym, srcfile_sym, whole_srcref_sym;
+
+// Source references are kept, as their `srcfile` environment is needed to
+// report the test.
+static Rboolean is_srcref_tag(SEXP tag) {
+  return tag == srcref_sym || tag == srcfile_sym || tag == whole_srcref_sym;
+}
+
+// Whether the attributes of objects of this type can be stripped. Others, e.g.
+// external pointers, aren't copied by `shallow_duplicate()`, so setting their
+// attributes would modify the original.
+static Rboolean has_strippable_attrib(SEXP x) {
   switch (TYPEOF(x)) {
-  case CLOSXP:
-    return TRUE;
+  case LGLSXP:
+  case INTSXP:
+  case REALSXP:
+  case CPLXSXP:
+  case STRSXP:
+  case RAWSXP:
+  case VECSXP:
+  case EXPRSXP:
   case LANGSXP:
-    for (; x != R_NilValue; x = CDR(x)) {
-      if (has_closure(CAR(x))) return TRUE;
-    }
-    return FALSE;
+  case LISTSXP:
+  case CLOSXP:
+  case S4SXP:
+    return TRUE;
   default:
     return FALSE;
   }
 }
 
-// Whether `x` is a function (other than a primitive), or a call containing one
-// in any of its nested calls.
-SEXP covr_has_closure(SEXP x) { return ScalarLogical(has_closure(x)); }
+static SEXP strip_envs(SEXP x);
+
+typedef struct {
+  SEXP changes;
+  PROTECT_INDEX ipx;
+} attr_changes;
+
+static SEXP strip_attr(SEXP tag, SEXP value, void *data) {
+  if (is_srcref_tag(tag)) return NULL;
+  SEXP stripped = strip_envs(value);
+  if (stripped != value) {
+    attr_changes *d = data;
+    PROTECT(stripped);
+    REPROTECT(d->changes = CONS(stripped, d->changes), d->ipx);
+    SET_TAG(d->changes, tag);
+    UNPROTECT(1);
+  }
+  return NULL;
+}
+
+// `x` with the environments it holds replaced with the empty environment, or
+// `x` itself if it holds none. Environments are replaced wherever they are in
+// the elements of calls, pairlists and lists, and in attributes; functions get
+// the empty environment, but their formals and bodies are kept as they are.
+// Parts are copied only if something in them changes, and no methods are
+// dispatched.
+static SEXP strip_envs(SEXP x) {
+  R_CheckStack();
+  int type = TYPEOF(x);
+  if (type == ENVSXP) return R_EmptyEnv;
+  if (!has_strippable_attrib(x)) return x;
+
+  PROTECT_INDEX ipx;
+  SEXP out = x;
+  PROTECT_WITH_INDEX(out, &ipx);
+
+  switch (type) {
+  case LANGSXP:
+  case LISTSXP: {
+    R_xlen_t i = 0;
+    SEXP out_node = R_NilValue;
+    for (SEXP node = x; node != R_NilValue; node = CDR(node), i++) {
+      SEXP elt = CAR(node);
+      SEXP stripped = strip_envs(elt);
+      if (stripped != elt) {
+        PROTECT(stripped);
+        if (out == x) {
+          REPROTECT(out = shallow_duplicate(x), ipx);
+          out_node = out;
+          for (R_xlen_t j = 0; j < i; j++) out_node = CDR(out_node);
+        }
+        SETCAR(out_node, stripped);
+        UNPROTECT(1);
+      }
+      if (out != x) out_node = CDR(out_node);
+    }
+    break;
+  }
+  case VECSXP:
+  case EXPRSXP:
+    for (R_xlen_t i = 0, n = XLENGTH(x); i < n; i++) {
+      SEXP elt = VECTOR_ELT(x, i);
+      SEXP stripped = strip_envs(elt);
+      if (stripped != elt) {
+        PROTECT(stripped);
+        if (out == x) REPROTECT(out = shallow_duplicate(x), ipx);
+        SET_VECTOR_ELT(out, i, stripped);
+        UNPROTECT(1);
+      }
+    }
+    break;
+  default:
+    break;
+  }
+
+  attr_changes d = {R_NilValue, 0};
+  PROTECT_WITH_INDEX(d.changes, &d.ipx);
+  R_mapAttrib(x, strip_attr, &d);
+
+  if (type == CLOSXP) {
+    if (R_ClosureEnv(x) != R_EmptyEnv || d.changes != R_NilValue) {
+      REPROTECT(out = R_mkClosure(R_ClosureFormals(x), R_ClosureBody(x),
+                                  R_EmptyEnv),
+                ipx);
+      SHALLOW_DUPLICATE_ATTRIB(out, x);
+    }
+  } else if (d.changes != R_NilValue && out == x) {
+    REPROTECT(out = shallow_duplicate(x), ipx);
+  }
+  for (SEXP c = d.changes; c != R_NilValue; c = CDR(c)) {
+    Rf_setAttrib(out, TAG(c), CAR(c));
+  }
+
+  UNPROTECT(2);
+  return out;
+}
+
+SEXP covr_strip_envs(SEXP x) { return strip_envs(x); }
+
+static Rboolean same_ignoring_envs(SEXP stripped, SEXP x);
+
+typedef struct {
+  SEXP stripped;
+  int n;
+} attr_compare;
+
+static SEXP count_attr(SEXP tag, SEXP value, void *data) {
+  ((attr_compare *)data)->n++;
+  return NULL;
+}
+
+static SEXP find_attr(SEXP tag, SEXP value, void *data) {
+  return tag == *(SEXP *)data ? value : NULL;
+}
+
+static SEXP compare_attr(SEXP tag, SEXP value, void *data) {
+  attr_compare *d = data;
+  d->n--;
+  // the attribute itself rather than `Rf_getAttrib()`, which expands compact
+  // row names
+  SEXP other = R_mapAttrib(d->stripped, find_attr, &tag);
+  if (other == NULL) return value;
+  PROTECT(other);
+  Rboolean same = is_srcref_tag(tag) ? R_compute_identical(other, value, 16)
+                                     : same_ignoring_envs(other, value);
+  UNPROTECT(1);
+  // any non-NULL value stops the iteration
+  return same ? NULL : value;
+}
+
+static Rboolean same_attrib(SEXP stripped, SEXP x) {
+  attr_compare d = {stripped, 0};
+  R_mapAttrib(stripped, count_attr, &d);
+  if (R_mapAttrib(x, compare_attr, &d) != NULL) return FALSE;
+  return d.n == 0;
+}
+
+// Whether `identical(stripped, strip_envs(x))`, without copying `x`. Parts that
+// are the same object are equal, so this is fast for a call whose arguments
+// are shared with `stripped`, whatever their size.
+static Rboolean same_ignoring_envs(SEXP stripped, SEXP x) {
+  R_CheckStack();
+  if (stripped == x) return TRUE;
+  if (TYPEOF(stripped) != TYPEOF(x)) return FALSE;
+  switch (TYPEOF(x)) {
+  case ENVSXP:
+    return stripped == R_EmptyEnv;
+  case CLOSXP:
+    return R_compute_identical(R_ClosureFormals(stripped), R_ClosureFormals(x),
+                               16) &&
+           R_compute_identical(R_ClosureBody(stripped), R_ClosureBody(x), 16) &&
+           R_ClosureEnv(stripped) == R_EmptyEnv && same_attrib(stripped, x);
+  case LANGSXP:
+  case LISTSXP: {
+    SEXP a = stripped, b = x;
+    for (; a != R_NilValue && b != R_NilValue; a = CDR(a), b = CDR(b)) {
+      if (TAG(a) != TAG(b) || !same_ignoring_envs(CAR(a), CAR(b))) {
+        return FALSE;
+      }
+    }
+    return a == b && same_attrib(stripped, x);
+  }
+  case VECSXP:
+  case EXPRSXP: {
+    R_xlen_t n = XLENGTH(x);
+    if (XLENGTH(stripped) != n) return FALSE;
+    for (R_xlen_t i = 0; i < n; i++) {
+      if (!same_ignoring_envs(VECTOR_ELT(stripped, i), VECTOR_ELT(x, i))) {
+        return FALSE;
+      }
+    }
+    return same_attrib(stripped, x);
+  }
+  default: {
+    SEXP x_stripped = PROTECT(strip_envs(x));
+    Rboolean same = R_compute_identical(stripped, x_stripped, 16);
+    UNPROTECT(1);
+    return same;
+  }
+  }
+}
+
+SEXP covr_same_ignoring_envs(SEXP stripped, SEXP x) {
+  return ScalarLogical(same_ignoring_envs(stripped, x));
+}
 
 /* .Call calls */
 extern SEXP covr_duplicate_(SEXP);
@@ -200,9 +435,13 @@ extern SEXP covr_address(SEXP);
 extern SEXP covr_is_unforced_promise(SEXP, SEXP);
 extern SEXP covr_weakref(SEXP);
 extern SEXP covr_weakref_key(SEXP);
-extern SEXP covr_has_closure(SEXP);
+extern SEXP covr_strip_envs(SEXP);
+extern SEXP covr_same_ignoring_envs(SEXP, SEXP);
 extern SEXP covr_counter_add(SEXP);
 extern SEXP covr_count(SEXP);
+extern SEXP covr_branch(SEXP, SEXP);
+extern SEXP covr_switch(SEXP, SEXP, SEXP);
+extern SEXP covr_set_fallbacks(SEXP, SEXP);
 extern SEXP covr_count_auto(SEXP);
 extern SEXP covr_counter_take(SEXP);
 extern SEXP covr_counter_reset(SEXP);
@@ -216,9 +455,13 @@ static const R_CallMethodDef CallEntries[] = {
     {"covr_is_unforced_promise", (DL_FUNC)&covr_is_unforced_promise, 2},
     {"covr_weakref", (DL_FUNC)&covr_weakref, 1},
     {"covr_weakref_key", (DL_FUNC)&covr_weakref_key, 1},
-    {"covr_has_closure", (DL_FUNC)&covr_has_closure, 1},
+    {"covr_strip_envs", (DL_FUNC)&covr_strip_envs, 1},
+    {"covr_same_ignoring_envs", (DL_FUNC)&covr_same_ignoring_envs, 2},
     {"covr_counter_add", (DL_FUNC)&covr_counter_add, 1},
     {"covr_count", (DL_FUNC)&covr_count, 1},
+    {"covr_branch", (DL_FUNC)&covr_branch, 2},
+    {"covr_switch", (DL_FUNC)&covr_switch, 3},
+    {"covr_set_fallbacks", (DL_FUNC)&covr_set_fallbacks, 2},
     {"covr_count_auto", (DL_FUNC)&covr_count_auto, 1},
     {"covr_counter_take", (DL_FUNC)&covr_counter_take, 1},
     {"covr_counter_reset", (DL_FUNC)&covr_counter_reset, 1},
@@ -229,4 +472,7 @@ static const R_CallMethodDef CallEntries[] = {
 void R_init_covr(DllInfo *dll) {
   R_registerRoutines(dll, NULL, CallEntries, NULL, NULL);
   R_useDynamicSymbols(dll, FALSE);
+  srcref_sym = install("srcref");
+  srcfile_sym = install("srcfile");
+  whole_srcref_sym = install("wholeSrcref");
 }
