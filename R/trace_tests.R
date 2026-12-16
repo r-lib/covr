@@ -46,12 +46,13 @@
 #' [covr]'s internal `count` function, and will always include the last call in
 #' the call stack prior to a call to `count`.
 #'
-#' Environments in the recorded calls are replaced with [emptyenv()], so that
-#' the objects they hold aren't saved with the coverage. This includes
-#' environments passed to [do.call()], such as R6 objects or a Shiny session,
-#' the environments of functions, such as the function of an R6 active binding,
-#' and environments in attributes, such as the function a Shiny render function
-#' wraps. Source references are kept.
+#' Environments in the arguments of the recorded calls are replaced with
+#' [emptyenv()], so that the objects they hold aren't saved with the coverage.
+#' This includes environments passed to [do.call()], such as R6 objects or a
+#' Shiny session, those in lists and attributes, such as the function a Shiny
+#' render function wraps, and the environments of functions, such as the
+#' function of an R6 active binding. The bodies and formals of functions,
+#' external pointers and source references are kept as they are.
 #'
 #' To find which tests ran each line of code, use [tally_tests()].
 #'
@@ -563,40 +564,10 @@ truncate_call <- function(call_obj, limit = 1e4) {
 # (#573). They aren't needed to report the test, so they are replaced with the
 # empty environment. Source references are kept.
 #
-# This runs for every frame of each test, so only the parts that hold
-# environments are walked, which is checked in C (#627), and only those are
-# reassigned, as `[[<-` on a call has to walk its arguments, and calls can be
-# very long (see `truncate_call()`).
+# This runs for every frame of each test, so it is done in C, which only copies
+# the parts that change and doesn't dispatch methods such as `[[<-` (#627).
 strip_envs <- function(x) {
-  if (!has_env(x)) {
-    return(x)
-  }
-  if (is.environment(x)) {
-    return(emptyenv())
-  }
-  if (typeof(x) == "closure") {
-    environment(x) <- emptyenv()
-  }
-  for (i in env_elements(x)) {
-    x[[i]] <- strip_envs(x[[i]])
-  }
-  attrs <- attributes(x)
-  for (name in setdiff(names(attrs), srcref_attributes)) {
-    if (has_env(attrs[[name]])) {
-      attr(x, name) <- strip_envs(attrs[[name]])
-    }
-  }
-  x
-}
-
-srcref_attributes <- c("srcref", "srcfile", "wholeSrcref")
-
-has_env <- function(x) {
-  .Call(covr_has_env, x)
-}
-
-env_elements <- function(x) {
-  .Call(covr_env_elements, x)
+  .Call(covr_strip_envs, x)
 }
 
 # Returns TRUE if we've moved on from test reflected in .current_test
@@ -617,12 +588,10 @@ is_current_test_finished <- function() {
 }
 
 # Whether `call` is the call of the current test, `src_call`, which has its
-# environments removed. Only calls holding environments other than those of
-# functions, which `identical()` can ignore, are stripped to compare them, as
-# this runs for every trace hit.
+# environments removed. This runs for every trace hit, so it is compared in C
+# without stripping `call`, which would copy its arguments.
 is_current_call <- function(call) {
-  identical(.current_test$src_call, call, ignore.environment = TRUE) ||
-    identical(.current_test$src_call, strip_envs(call))
+  .Call(covr_same_ignoring_envs, .current_test$src_call, call)
 }
 
 weakref <- function(x) {
