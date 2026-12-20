@@ -2,6 +2,13 @@
 
 ## covr (development version)
 
+- [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
+  again works with packages that define their own versions of base
+  functions such as
+  [`structure()`](https://rdrr.io/r/base/structure.html), which the
+  hooks covr adds to the package’s loader script called instead of the
+  base ones ([\#807](https://github.com/r-lib/covr/issues/807)).
+
 ## covr 4.1.0
 
 CRAN release: 2026-12-01

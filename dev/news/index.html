@@ -45,7 +45,9 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="covr-development-version">covr (development version)<a class="anchor" aria-label="anchor" href="#covr-development-version"></a></h2>
-</div>
+<ul><li>
+<code><a href="../reference/package_coverage.html">package_coverage()</a></code> again works with packages that define their own versions of base functions such as <code><a href="https://rdrr.io/r/base/structure.html" class="external-link">structure()</a></code>, which the hooks covr adds to the package’s loader script called instead of the base ones (<a href="https://github.com/r-lib/covr/issues/807" class="external-link">#807</a>).</li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="4.1.0" id="covr-410">covr 4.1.0<a class="anchor" aria-label="anchor" href="#covr-410"></a></h2><p class="text-muted">CRAN release: 2026-12-01</p>
 <p>covr can now measure the coverage of several packages together (e.g. the packages of a monorepo), of installed packages whose code is run by something other than covr (e.g. a build system), and of base R itself. This release also fixes the test failure and the NOTE in CRAN’s checks of covr 4.0.0.</p>
