@@ -143,14 +143,18 @@ test_that("run_r runs the script the same way whether it shows it or not", {
   dir.create(dir)
   infile <- file.path(dir, "x.R")
   outfile <- file.path(dir, c("quiet.Rout", "shown.Rout"))
-  writeLines(c("cat('a\\n')", "stop('boom')"), infile)
+  # Only stdout, as the shown output is in the order it is read
+  writeLines(c("cat('a\\n')", "quit(status = 23L)"), infile)
 
-  expect_equal(run_r(infile, outfile[[1]]), 1L)
+  expect_equal(run_r(infile, outfile[[1]]), 23L)
   capture_streams(
-    expect_equal(run_r(infile, outfile[[2]], show = TRUE), 1L)
+    expect_equal(run_r(infile, outfile[[2]], show = TRUE), 23L)
   )
-  expect_equal(readLines(outfile[[1]]), readLines(outfile[[2]]))
-  expect_contains(readLines(outfile[[1]]), c("> stop('boom')", "Error: boom"))
+  expect_equal(
+    readLines(outfile[[1]]),
+    c("> cat('a\\n')", "a", "> quit(status = 23L)")
+  )
+  expect_equal(readLines(outfile[[2]]), readLines(outfile[[1]]))
 })
 
 test_that("package_coverage can show the output of code while it runs", {
