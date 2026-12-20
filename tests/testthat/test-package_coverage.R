@@ -324,6 +324,51 @@ test_that("add_hooks() saves traces to COVR_TRACE_DIR, not COVERAGE_DIR", {
   })
 })
 
+test_that("add_hooks() works when the package masks base functions (#807)", {
+  masked <- c(
+    "setHook",
+    "packageEvent",
+    "structure",
+    "Filter",
+    "getHook",
+    "isTRUE",
+    "attr",
+    "options",
+    "nzchar",
+    "Sys.getenv"
+  )
+  ns <- new.env(parent = baseenv())
+  for (name in masked) {
+    assign(name, function(...) stop("masked"), envir = ns)
+  }
+  pkg <- "covrMaskTest"
+  event <- packageEvent(pkg, "onLoad")
+  withr::defer(setHook(event, NULL, "replace"))
+  withr::local_envvar(COVR_TRACE_DIR = "trace")
+
+  for (trace_dir in list(NULL, "lib")) {
+    lib <- withr::local_tempdir()
+    dir.create(file.path(lib, pkg, "R"), recursive = TRUE)
+    load_script <- file.path(lib, pkg, "R", pkg)
+    writeLines(
+      c(
+        "local({",
+        "dbbase <- file.path(info$libname, pkg, \"R\", pkg)",
+        "})"
+      ),
+      load_script
+    )
+    add_hooks(pkg, lib, counters_file = "counters.rds", trace_dir = trace_dir)
+
+    loader <- parse(load_script)[[1]][[2]]
+    # Drop the `dbbase` line, which runs before the package is lazy-loaded
+    loader[[2]] <- NULL
+    env <- list2env(list(pkg = pkg, ns = ns, info = list()), parent = ns)
+    expect_no_error(eval(loader, env))
+    expect_length(getHook(event), 5)
+  }
+})
+
 test_that("run_vignettes reports failures to build the vignettes", {
   lib <- withr::local_tempdir()
   pkg <- list(package = "TestMissing", path = file.path(lib, "missing"))
