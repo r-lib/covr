@@ -54,6 +54,34 @@ test_that("package_coverage() instruments functions that .onLoad() creates", {
   expect_equal(df$value[df$first_line == 18L], 0)
 })
 
+test_that("package_coverage() leaves the promises of the package's code to the process that uses them", {
+  skip_on_cran()
+  local_install_defaults()
+  path <- write_test_package(
+    withr::local_tempdir(),
+    "TestDelayed",
+    list(
+      a.R = c(
+        "delayedAssign(\"made_in\", {",
+        "  Sys.getpid()",
+        "})",
+        "f <- function() {",
+        "  made_in",
+        "}"
+      )
+    ),
+    namespace = "export(f)"
+  )
+  cov <- package_coverage(
+    path,
+    type = "none",
+    code = "stopifnot(TestDelayed::f() == Sys.getpid())"
+  )
+
+  df <- as.data.frame(cov)
+  expect_equal(df$value[df$first_line == 5L], 1)
+})
+
 test_that("branch coverage of the saved code survives loading the package again", {
   skip_on_cran()
   local_install_defaults()
@@ -112,6 +140,24 @@ test_that("instrument_package() leaves packages with functions in sysdata.rda", 
 
   expect_no_warning(file <- instrument_package(pkg, lib))
   expect_null(file)
+})
+
+test_that("instrument_installed_package() leaves packages whose code it can't read", {
+  skip_on_cran()
+  local_install_defaults()
+  lib <- withr::local_tempdir()
+  pkg <- as_package(test_path("TestInstrument"))
+  install_package(pkg, lib, getOption("covr.flags"), TRUE, byte_compile = FALSE)
+  # Compressed with xz
+  make_lazy_load_db <- get("makeLazyLoadDB", envir = asNamespace("tools"))
+  make_lazy_load_db(
+    list(f = function(x) x),
+    file.path(lib, "TestInstrument", "R", "TestInstrument"),
+    compress = 3L
+  )
+
+  expect_false(instrument_installed_package("TestInstrument", lib))
+  expect_false(isNamespaceLoaded("TestInstrument"))
 })
 
 test_that("instrument_installed_package() leaves the installed package if it fails", {
