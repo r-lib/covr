@@ -800,7 +800,10 @@ add_hooks <- function(
   # Without a `trace_dir` the package is only measured when `COVR_TRACE_DIR`
   # is set when it is loaded. Otherwise it loads as installed, without covr.
   dormant <- is.null(trace_dir)
-  active <- 'nzchar(Sys.getenv("COVR_TRACE_DIR"))'
+  # The added lines run with the package namespace as their enclosure, after it
+  # has been lazy-loaded, so base functions are qualified in case the package
+  # masks them (#807).
+  active <- 'base::nzchar(base::Sys.getenv("COVR_TRACE_DIR"))'
   trace_dir <- paste0(
     "covr:::trace_dir_setting(",
     if (dormant) "NULL" else encodeString(trace_dir, quote = '"'),
@@ -824,9 +827,13 @@ add_hooks <- function(
     lines[db_line] <- sub(
       '"R", pkg)',
       if (dormant) {
-        paste0('"R", if (', active, ') paste0(pkg, ".covr") else pkg)')
+        paste0(
+          '"R", if (',
+          active,
+          ') base::paste0(pkg, ".covr") else pkg)'
+        )
       } else {
-        '"R", paste0(pkg, ".covr"))'
+        '"R", base::paste0(pkg, ".covr"))'
       },
       lines[db_line],
       fixed = TRUE
@@ -836,15 +843,20 @@ add_hooks <- function(
   # those of the package or the user.
   hook <- function(...) {
     paste0(
-      "setHook(packageEvent(pkg, \"onLoad\"), structure(function(...) ",
+      "base::setHook(base::packageEvent(pkg, \"onLoad\"), ",
+      "base::structure(function(...) ",
       ...,
       ", covr_hook = TRUE))"
     )
   }
   hooks <- c(
-    hook("options(covr.record_tests = ", record_tests, ")"),
-    hook("options(covr.full_traversal = ", isTRUE(full_traversal), ")"),
-    hook("options(covr.branch_coverage = ", isTRUE(branch_coverage), ")"),
+    hook("base::options(covr.record_tests = ", record_tests, ")"),
+    hook("base::options(covr.full_traversal = ", isTRUE(full_traversal), ")"),
+    hook(
+      "base::options(covr.branch_coverage = ",
+      isTRUE(branch_coverage),
+      ")"
+    ),
     if (is.null(counters_file)) {
       hook(
         "covr:::trace_environment(ns, scope = ",
@@ -853,7 +865,8 @@ add_hooks <- function(
       )
     } else {
       hook(
-        "covr:::restore_counters(ns, file.path(info$libname, pkg, \"R\", \"",
+        "covr:::restore_counters(ns, ",
+        "base::file.path(info$libname, pkg, \"R\", \"",
         basename(counters_file),
         "\"))"
       )
@@ -868,9 +881,10 @@ add_hooks <- function(
   # again, or trace a dormant one. With base R only, as a dormant package loads
   # without covr.
   remove_hooks <- paste0(
-    "setHook(packageEvent(pkg, \"onLoad\"), Filter(function(hook) ",
-    "!isTRUE(attr(hook, \"covr_hook\")), getHook(packageEvent(pkg, ",
-    "\"onLoad\"))), \"replace\")"
+    "base::setHook(base::packageEvent(pkg, \"onLoad\"), ",
+    "base::Filter(function(hook) ",
+    "!base::isTRUE(base::attr(hook, \"covr_hook\")), ",
+    "base::getHook(base::packageEvent(pkg, \"onLoad\"))), \"replace\")"
   )
   lines <- append(lines, c(remove_hooks, hooks), length(lines) - 1L)
 
