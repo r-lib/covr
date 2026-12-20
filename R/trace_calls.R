@@ -135,6 +135,17 @@ trace_calls <- function(
         res <- trace_branches(res, x, own_ref, parent_functions)
       }
       res
+    } else if (is_splice(x)) {
+      # `!!!` splices into the call it is an argument of when the code is
+      # quoted by rlang (e.g. `rlang::expr({ !!!body })` or
+      # `switch(x, !!!arms)`), so a counter around it would get the spliced
+      # expressions instead, e.g. leaving `switch()` a single arm (#809).
+      # Conditionals in its operand, which runs when the code is quoted, still
+      # get counters.
+      as.call(recurse_imputed(
+        x,
+        if (is.null(parent_ref)) impute_ref else function() parent_ref
+      ))
     } else if (!is.null(parent_ref)) {
       key <- new_counter(parent_ref, parent_functions)
       count(key, as.call(recurse_imputed(x, function() parent_ref)))
@@ -291,6 +302,17 @@ is_if_else <- function(x) {
 
 is_brace_call <- function(x) {
   is.call(x) && is_brace(x[[1L]])
+}
+
+# Whether `x` is `!!!y`, rlang's splice operator.
+is_splice <- function(x) {
+  for (i in 1:3) {
+    if (!is.call(x) || length(x) != 2L || !identical(x[[1L]], as.name("!"))) {
+      return(FALSE)
+    }
+    x <- x[[2L]]
+  }
+  TRUE
 }
 
 # Whether `x` is `if (TRUE) { <count call>; expr }`, as added by

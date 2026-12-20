@@ -13,6 +13,10 @@
 * `package_coverage()` again works with packages that define their own versions
   of base functions such as `structure()`, which the hooks covr adds to the
   package's loader script called instead of the base ones (#807).
+* Instrumented code that splices with rlang's `!!!`, e.g.
+  `rlang::expr(switch(x, !!!arms))`, splices into the right call. The spliced
+  expressions went into a counter instead, which left the `switch()` with a
+  single arm and made `package_coverage()` hang on the tests of coro (#809).
 
 # covr 4.1.0
 

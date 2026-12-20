@@ -131,6 +131,24 @@ test_that("functions with curly curly syntax are traced correctly", {
   )
 })
 
+test_that("code spliced with `!!!` is unchanged by tracing (#809)", {
+  env <- local_branch_env(c(
+    "f <- function(arms, body) {",
+    "  rlang::expr({",
+    "    i <- 0",
+    "    repeat switch(i <- i + 1, !!!arms)",
+    "    !!!body",
+    "  })",
+    "}"
+  ))
+  traced <- trace_calls(env$f, "f")
+  code <- traced(
+    list(quote(NULL), quote(break)),
+    list(quote(i), quote(i * 10))
+  )
+  expect_equal(eval(code, new.env()), 20)
+})
+
 test_that("functions that rely on implicit invisibility work the same", {
   f <- function(x) {
     x <- 1

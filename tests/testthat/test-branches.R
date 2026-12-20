@@ -105,6 +105,14 @@ test_that("`switch()` with arms in `...` has no branches", {
   expect_equal(NROW(tally_coverage(cov, by = "branch")), 0)
 })
 
+test_that("`switch()` with arms spliced with `!!!` has no branches (#809)", {
+  cov <- branch_coverage(
+    "f <- function(arms) eval(rlang::expr(switch(2, !!!arms)))",
+    "stopifnot(identical(f(list(1, 2)), 2))"
+  )
+  expect_equal(NROW(tally_coverage(cov, by = "branch")), 0)
+})
+
 test_that("numbers that select no arm of `switch()` count as no match", {
   cov <- branch_coverage(
     "f <- function(x) switch(x, a = 1, b = 2)",

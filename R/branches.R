@@ -22,7 +22,7 @@
 #'   `"<default>"`, or with its position if all arms are unnamed. A `switch()`
 #'   without a default arm has another branch, `"<no match>"`, taken when no
 #'   arm matches, including a number that selects no arm. A `switch()` with
-#'   arms in `...` has no branches.
+#'   arms in `...` or spliced with rlang's `!!!` has no branches.
 #'
 #' `&&`, `||` and loops have no branches, nor does compiled code.
 #'
@@ -102,10 +102,13 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
   if (n == 0L) {
     return(traced)
   }
-  # The arms in `...` are unknown, and a last arm without a body has no code
-  # to count it.
+  # The arms in `...` or spliced with `!!!` are unknown, and a last arm without
+  # a body has no code to count it.
   empty <- vlapply(arms, is_missing_arg)
-  if (empty[[n]] || any(vlapply(arms, identical, as.symbol("...")))) {
+  unknown <- vlapply(arms, function(arm) {
+    identical(arm, as.symbol("...")) || is_splice(arm)
+  })
+  if (empty[[n]] || any(unknown)) {
     return(traced)
   }
 
