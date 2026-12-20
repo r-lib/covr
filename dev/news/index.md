@@ -2,6 +2,15 @@
 
 ## covr (development version)
 
+- Instrumented code that splices with rlang’s `!!!`, e.g.
+  `rlang::expr(switch(x, !!!arms))`, splices into the right call. The
+  spliced expressions went into a counter instead, which left the
+  [`switch()`](https://rdrr.io/r/base/switch.html) with a single arm and
+  made
+  [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
+  hang on the tests of coro
+  ([\#809](https://github.com/r-lib/covr/issues/809)).
+
 - [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
   leaves out the compiled objects gcov can’t read, e.g. as a second
   build of their sources overwrote their `.gcno` files, with a warning,

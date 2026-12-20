@@ -29,8 +29,8 @@ function of covr, which makes the code slower.
   [`switch()`](https://rdrr.io/r/base/switch.html) without a default arm
   has another branch, `"<no match>"`, taken when no arm matches,
   including a number that selects no arm. A
-  [`switch()`](https://rdrr.io/r/base/switch.html) with arms in `...`
-  has no branches.
+  [`switch()`](https://rdrr.io/r/base/switch.html) with arms in `...`,
+  or with an argument spliced with rlang's `!!!`, has no branches.
 
 `&&`, `||` and loops have no branches, nor does compiled code.
 
@@ -78,9 +78,9 @@ withr::with_options(list(covr.branch_coverage = TRUE), {
   )
 })
 tally_coverage(cov, by = "branch")
-#>                               filename functions line column branch label value
-#> 1 /tmp/Rtmpv6ChYc/source.R18f26316abae         f    2      3      1  TRUE     1
-#> 2 /tmp/Rtmpv6ChYc/source.R18f26316abae         f    2      3      2 FALSE     0
+#>                              filename functions line column branch label value
+#> 1 /tmp/RtmpCJgTcD/source.R1836ac302ee         f    2      3      1  TRUE     1
+#> 2 /tmp/RtmpCJgTcD/source.R1836ac302ee         f    2      3      2 FALSE     0
 percent_coverage(cov, by = "branch")
 #> [1] 50
 ```

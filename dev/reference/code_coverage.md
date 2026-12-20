@@ -64,5 +64,5 @@ source <- "add <- function(x, y) { x + y }"
 test <- "add(1, 2) == 3"
 code_coverage(source, test)
 #> Coverage: 100.00%
-#> /tmp/Rtmpv6ChYc/source.R18f26a2e5dfb: 100.00%
+#> /tmp/RtmpCJgTcD/source.R18365b5c87cf: 100.00%
 ```
