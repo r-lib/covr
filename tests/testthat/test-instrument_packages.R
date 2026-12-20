@@ -550,9 +550,7 @@ test_that("remove_covr_hooks() removes only the onLoad hooks of covr", {
   other <- function(...) covr::in_covr()
   setHook(event, other)
   pkg <- "covrHooksTest"
-  for (line in grep("^setHook", readLines(load_script), value = TRUE)) {
-    eval(parse(text = line))
-  }
+  sys.source(load_script, envir = environment())
   expect_length(getHook(event), 6)
 
   remove_covr_hooks("covrHooksTest")
