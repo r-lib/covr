@@ -1,5 +1,10 @@
 # covr (development version)
 
+* covr now formats all of its errors and messages with cli. A command that
+  covr runs, e.g. git, fails with a cli error like covr's others rather than
+  `running command '...' had status ...`, and the progress messages and output
+  that covr shows are signaled as one kind of message (#819).
+
 * `package_coverage()` no longer forces the promises that a package's code
   makes with `delayedAssign()` when it instruments the package after installing
   it, which saved their values, e.g. a V8 context, for the processes that load

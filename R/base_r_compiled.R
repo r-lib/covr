@@ -201,12 +201,9 @@ base_r_compiled_coverage <- function(
 
   attr(coverage, "timings") <- unlist(timings)
   if (!quiet) {
-    message(
-      length(objects),
-      " objects in ",
-      length(batches),
-      " batches; seconds: ",
-      paste(names(timings), round(unlist(timings), 1), collapse = ", ")
+    seconds <- paste(names(timings), round(unlist(timings), 1), collapse = ", ")
+    covr_inform(
+      "{length(objects)} objects in {length(batches)} batches; seconds: {seconds}"
     )
   }
   coverage

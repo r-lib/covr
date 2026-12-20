@@ -93,7 +93,7 @@
     Code
       cat(msgs(TRUE), sep = "")
     Output
-      gcov output for ./f.gcno:
+      gcov output for './f.gcno':
       ./f.c.gcov
 
 ---
@@ -101,12 +101,11 @@
     Code
       cat(gsub(pkg, "<pkg>", msgs(FALSE), fixed = TRUE), sep = "")
     Output
-      gcov output for ./f.gcno:
+      gcov output for './f.gcno':
       ./f.c.gcov
-      gcov output targets for ./f.gcno:
+      gcov output targets for './f.gcno':
       ../covr/./f.gcno/f.c.gcov
-      Moving gcov outputs to covr directory.
-      
+      Moving gcov outputs to the covr directory.
 
 # run_gcov reports errors in gcov's text output
 

@@ -509,8 +509,7 @@ print.coverage <- function(
       ")"
     )
   }
-  msg <- cli::format_message(header)
-  message(msg)
+  covr_inform(header)
   by_coverage <- percents[order(percents, names(percents))]
 
   missed <- if (missing && identical(by, "line")) {
@@ -537,18 +536,16 @@ print.coverage <- function(
     if (name %in% names(missed_branches)) {
       msg <- paste0(msg, "  missed branches ", missed_branches[[name]])
     }
-    message(msg)
+    covr_inform(output = msg)
   }
   if (length(by_coverage) > n) {
     rest <- length(by_coverage) - n
-    noun <- if (group == "filename") "file" else "function"
-    message(
-      "... and ",
-      rest,
-      " more ",
-      noun,
-      if (rest != 1) "s",
-      "; use `print(x, n = Inf)` to show all"
+    noun <- paste0(
+      if (group == "filename") "file" else "function",
+      if (rest != 1) "s"
+    )
+    covr_inform(
+      "... and {rest} more {noun}; use {.code print(x, n = Inf)} to show all"
     )
   }
   invisible(x)
@@ -688,7 +685,7 @@ print.coverages <- function(x, ...) {
   for (i in seq_along(x)) {
     # Add a blank line between consecutive coverage items
     if (i != 1) {
-      message()
+      covr_inform(output = "")
     }
     print(x[[i]], ...)
   }

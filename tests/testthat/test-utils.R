@@ -324,3 +324,15 @@ test_that("string_setting() reads the option, then the environment variable", {
   withr::local_options(covr.test_setting = "option")
   expect_equal(setting(), "option")
 })
+
+test_that("covr_inform() formats the message and shows the output as is", {
+  x <- "a"
+  expect_snapshot({
+    covr_inform("Found {.val {x}}.", output = c("{x}  b", "c"))
+    covr_inform(output = "{x}  b")
+  })
+  expect_equal(
+    conditionMessage(tryCatch(covr_inform("m"), message = identity)),
+    "m\n"
+  )
+})

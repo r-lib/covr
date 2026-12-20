@@ -412,13 +412,13 @@ system_llvm_tool <- function(name, major) {
 # matches `empty`, which returns no output.
 llvm_tool_run <- function(tool, args, quiet = TRUE, empty = NULL) {
   if (!quiet) {
-    message(wrap_command(command_line(tool, args)))
+    covr_inform(output = wrap_command(command_line(tool, args)))
   }
   res <- run_command(tool, args)
   output <- res$stdout
   errors <- res$stderr
   if (!quiet && length(errors)) {
-    message(paste(errors, collapse = "\n"))
+    covr_inform(output = errors)
   }
   status <- res$status
   if (status != 0L) {

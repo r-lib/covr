@@ -201,7 +201,7 @@ trace_calls <- function(
   } else if (is.list(x)) {
     recurse(x)
   } else {
-    message("Unknown language class: ", paste(class(x), collapse = "/"))
+    covr_inform("Unknown language class: {paste(class(x), collapse = '/')}")
     x
   }
 }

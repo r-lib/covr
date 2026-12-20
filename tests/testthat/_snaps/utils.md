@@ -50,3 +50,16 @@
       Ignoring invalid value TRUE and FALSE of option `covr.test_setting`.
       i Use `TRUE`, `FALSE`, or a string that is one of "true", "t", "yes", "1", "false", "f", "no" or "0", in any case.
 
+# covr_inform() formats the message and shows the output as is
+
+    Code
+      covr_inform("Found {.val {x}}.", output = c("{x}  b", "c"))
+    Message
+      Found "a".
+      {x}  b
+      c
+    Code
+      covr_inform(output = "{x}  b")
+    Message
+      {x}  b
+

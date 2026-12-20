@@ -5,7 +5,7 @@
     Message
       TestS4 Coverage: 100.00%
       R/TestS4.R: 100.00%
-      Coverage uploaded to Codecov: https://app.codecov.io/github/tester/test/commit/abc
+      Coverage uploaded to Codecov: <https://app.codecov.io/github/tester/test/commit/abc>
 
 # it errors if the repository can't be determined
 
