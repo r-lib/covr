@@ -45,10 +45,9 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="development version" id="covr-development-version">covr (development version)<a class="anchor" aria-label="anchor" href="#covr-development-version"></a></h2>
-<ul><li>
-<code><a href="../reference/package_coverage.html">package_coverage()</a></code> now reports failing code whose output has bytes that are not valid in the session’s encoding, showing them as e.g. <code>&lt;e9&gt;</code> in the error message. Building that message used to throw an unrelated error, which <code>allow_failures = TRUE</code> didn’t catch (<a href="https://github.com/r-lib/covr/issues/811" class="external-link">#811</a>).</li>
-<li>
-<code><a href="../reference/package_coverage.html">package_coverage()</a></code> again works with packages that define their own versions of base functions such as <code><a href="https://rdrr.io/r/base/structure.html" class="external-link">structure()</a></code>, which the hooks covr adds to the package’s loader script called instead of the base ones (<a href="https://github.com/r-lib/covr/issues/807" class="external-link">#807</a>).</li>
+<ul><li><p><code><a href="../reference/package_coverage.html">package_coverage()</a></code> leaves out the compiled objects gcov can’t read, e.g. as a second build of their sources overwrote their <code>.gcno</code> files, with a warning, rather than failing and losing the coverage of the whole package. It still fails if gcov can’t read any of them (<a href="https://github.com/r-lib/covr/issues/810" class="external-link">#810</a>).</p></li>
+<li><p><code><a href="../reference/package_coverage.html">package_coverage()</a></code> now reports failing code whose output has bytes that are not valid in the session’s encoding, showing them as e.g. <code>&lt;e9&gt;</code> in the error message. Building that message used to throw an unrelated error, which <code>allow_failures = TRUE</code> didn’t catch (<a href="https://github.com/r-lib/covr/issues/811" class="external-link">#811</a>).</p></li>
+<li><p><code><a href="../reference/package_coverage.html">package_coverage()</a></code> again works with packages that define their own versions of base functions such as <code><a href="https://rdrr.io/r/base/structure.html" class="external-link">structure()</a></code>, which the hooks covr adds to the package’s loader script called instead of the base ones (<a href="https://github.com/r-lib/covr/issues/807" class="external-link">#807</a>).</p></li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="4.1.0" id="covr-410">covr 4.1.0<a class="anchor" aria-label="anchor" href="#covr-410"></a></h2><p class="text-muted">CRAN release: 2026-12-01</p>
