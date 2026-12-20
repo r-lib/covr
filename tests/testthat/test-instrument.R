@@ -82,10 +82,15 @@ test_that("package_coverage() leaves the promises of the package's code to the p
         "  function() pid",
         "}))",
         "z <- function() a()",
-        "delayedAssign(\".Call\", function(...) stop(\"called\"))"
+        "delayedAssign(\".Call\", function(...) stop(\"called\"))",
+        "funs <- list(function(x) {",
+        "  x * 2",
+        "})",
+        "delayedAssign(\"doubler\", funs[[1L]])",
+        "d <- function(x) doubler(x)"
       )
     ),
-    namespace = "export(f, g, h, k, z)"
+    namespace = "export(f, g, h, k, z, d)"
   )
   cov <- package_coverage(
     path,
@@ -95,13 +100,41 @@ test_that("package_coverage() leaves the promises of the package's code to the p
       "stopifnot(TestDelayed::g(1) == 2)",
       "stopifnot(TestDelayed::h() == 42)",
       "stopifnot(TestDelayed::k() == Sys.getpid())",
-      "stopifnot(TestDelayed::z() == Sys.getpid())"
+      "stopifnot(TestDelayed::z() == Sys.getpid())",
+      "stopifnot(TestDelayed::d(1) == 2)"
     )
   )
 
   df <- as.data.frame(cov)
   expect_equal(df$value[df$first_line == 5L], 1)
   expect_equal(df$value[df$first_line == 8L], 1)
+  expect_equal(df$value[df$first_line == 23L], 1)
+})
+
+test_that("package_coverage() instruments the package if one of its promises fails", {
+  skip_on_cran()
+  # Before R 4.6, the promises that haven't been forced can't be left out
+  skip_if(getRversion() < "4.6.0")
+  local_install_defaults()
+  src <- withr::local_tempdir()
+  file.copy(test_path("TestInstrument"), src, recursive = TRUE)
+  cat(
+    "delayedAssign(\"unused\", stop(\"forced\"))\n",
+    file = file.path(src, "TestInstrument", "R", "f.R"),
+    append = TRUE
+  )
+  cov <- package_coverage(
+    file.path(src, "TestInstrument"),
+    type = "none",
+    code = c(
+      "stopifnot(covr:::is_traced(TestInstrument:::made))",
+      "stopifnot(inherits(try(TestInstrument:::unused, silent = TRUE), 'try-error'))",
+      "TestInstrument::f(1)"
+    )
+  )
+
+  df <- as.data.frame(cov)
+  expect_equal(df$value[df$first_line == 16L], 1)
 })
 
 test_that("branch coverage of the saved code survives loading the package again", {

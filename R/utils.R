@@ -584,15 +584,12 @@ vlapply <- function(X, FUN, ...) vapply(X, FUN, ..., FUN.VALUE = logical(1))
 # Names of the bindings in `env` that can be read without side effects: active
 # bindings run arbitrary code (which can fail) when they are read. With
 # `the$skip_lazy_load`, promises to read the saved code of a package that
-# haven't been forced are left out too, except those it names (see
-# `restore_counters()`).
+# haven't been forced are left out too (see `restore_counters()`).
 inactive_names <- function(env) {
   nms <- ls(env, all.names = TRUE)
   nms <- nms[!vlapply(nms, bindingIsActive, env = env)]
-  if (!is.null(the$skip_lazy_load)) {
-    skip <- !nms %in% the$skip_lazy_load &
-      vlapply(nms, is_lazy_load_promise, env = env)
-    nms <- nms[!skip]
+  if (isTRUE(the$skip_lazy_load)) {
+    nms <- nms[!vlapply(nms, is_lazy_load_promise, env = env)]
   }
   nms
 }
