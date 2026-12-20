@@ -656,6 +656,8 @@ install_package <- function(
         r_cmd_path(pkg$path)
       )
 
+      # With `quiet`, both streams go to one pipe (`2>&1`), so the output that
+      # explains a failure stays in order, which sys can't do (see `run_r()`)
       path <- r_binary()
       if (quiet) {
         suppressWarnings(system2(path, args, stdout = TRUE, stderr = TRUE))
@@ -720,32 +722,41 @@ run_commands <- function(pkgs, lib, commands, show_output = FALSE) {
   }
 }
 
-# Run the R script `infile` with `R --file=`, saving its stdout and stderr to
-# `outfile`. `R CMD BATCH` can't run scripts with a space in their path (#770).
-# Unlike `-f <infile>`, `--file=<infile>` is not read as an environment variable
-# by `Rterm.exe` when the path contains `=`, nor globbed by the `R` shell script
-# when it contains `*`, `?` or `[` (#774). Returns the exit status.
-run_r <- function(infile, outfile, show = FALSE) {
-  if (isTRUE(show)) {
-    return(run_r_live(infile, outfile))
-  }
-  # Both streams go to the same file (`2>&1`), so their output stays in order
-  system2(
-    rterm_binary(),
-    c("--vanilla", "--quiet", shQuote(paste0("--file=", infile))),
-    stdout = outfile,
-    stderr = outfile
-  )
+# The arguments to run the R script `infile` with `rterm_binary()`, unquoted.
+# `R CMD BATCH` can't run scripts with a space in their path (#770). Unlike
+# `-f <infile>`, `--file=<infile>` is not read as an environment variable by
+# `Rterm.exe` when the path contains `=`, nor globbed by the `R` shell script
+# when it contains `*`, `?` or `[` (#774).
+r_script_args <- function(infile) {
+  c("--vanilla", "--quiet", paste0("--file=", infile))
 }
 
-# Like `run_r()`, but also show stdout and stderr on the console (on stdout and
-# stderr respectively) as it runs. They are read from separate pipes, so in
-# `outfile` they are in the order they are read, not the order they were
-# written.
-run_r_live <- function(infile, outfile) {
+# Run the R script `infile`, saving its stdout and stderr to `outfile`, and
+# with `show`, also showing them on the console (on stdout and stderr
+# respectively) as it runs. Returns the exit status, which isn't 0 if R fails
+# or is killed.
+run_r <- function(infile, outfile, show = FALSE) {
+  args <- r_script_args(infile)
+  if (!isTRUE(show)) {
+    # Both streams go to the same file (`2>&1`), so their output stays in
+    # order. sys can't do that: it opens a file once for each stream, so they
+    # overwrite each other, and reads the pipes of the two streams separately.
+    # `system2()` pastes the arguments into a command line that a shell (on
+    # Unix) or `Rterm.exe` (on Windows) splits, so they are quoted. A killed
+    # process gives a status, e.g. 137 for SIGKILL on Unix.
+    return(system2(
+      rterm_binary(),
+      shQuote(args),
+      stdout = outfile,
+      stderr = outfile
+    ))
+  }
+  # sys reads the two streams from separate pipes, so in `outfile` they are in
+  # the order they are read, not the order they were written. It passes the
+  # arguments to the process as they are, without a shell.
   out <- file(outfile, "wb")
   on.exit(close(out))
-  show <- function(con) {
+  write_shown <- function(con) {
     function(x) {
       cat(rawToChar(x), file = con)
       writeBin(x, out)
@@ -754,14 +765,14 @@ run_r_live <- function(infile, outfile) {
   tryCatch(
     sys::exec_wait(
       rterm_binary(),
-      c("--vanilla", "--quiet", paste0("--file=", infile)),
-      std_out = show(stdout()),
-      std_err = show(stderr())
+      args,
+      std_out = write_shown(stdout()),
+      std_err = write_shown(stderr())
     ),
-    # sys signals an error if the process is killed, e.g. by a segfault; report
-    # it as a failure.
+    # sys signals an error if the process is killed, e.g. by a segfault, so it
+    # is given as a status, like `system2()` gives it.
     error = function(e) {
-      show(stderr())(charToRaw(paste0(conditionMessage(e), "\n")))
+      write_shown(stderr())(charToRaw(paste0(conditionMessage(e), "\n")))
       1L
     }
   )
