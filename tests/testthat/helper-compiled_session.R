@@ -5,6 +5,18 @@ local_compiled_package <- function(
   frame = parent.frame(),
   edit = NULL
 ) {
+  # On R-devel, the `assignNativeRoutines()` that pkgload takes from
+  # `loadNamespace()` calls `registerNativeSpecs()`, a function local to
+  # `loadNamespace()`, so `load_all()` fails for compiled packages
+  # (r-lib/pkgload#348)
+  assign_routines <- pkgload:::assignNativeRoutines
+  if (
+    "registerNativeSpecs" %in%
+      all.names(body(assign_routines)) &&
+      !exists("registerNativeSpecs", envir = environment(assign_routines))
+  ) {
+    skip("pkgload can't load compiled packages on this R (r-lib/pkgload#348)")
+  }
   dir <- withr::local_tempdir(.local_envir = frame)
   file.copy(test_path(pkg), dir, recursive = TRUE)
   path <- normalize_path(file.path(dir, pkg))
