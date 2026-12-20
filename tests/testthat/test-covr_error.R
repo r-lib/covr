@@ -23,6 +23,18 @@ test_that("covr_error keeps full output and a bounded message", {
   expect_no_match(msg, "R version header", fixed = TRUE)
 })
 
+test_that("covr_error handles output with bytes invalid in the encoding", {
+  skip_if_not(l10n_info()$`UTF-8`)
+  invalid <- rawToChar(as.raw(c(0x63, 0x61, 0x66, 0xe9)))
+  err <- covr_error_for(c("line 1", invalid, strrep(invalid, 100)))
+  expect_equal(err$output[2:3], c("line 1", invalid))
+  expect_match(conditionMessage(err), "\ncaf<e9>\n", fixed = TRUE)
+
+  withr::local_options(warning.length = 250)
+  err <- covr_error_for(strrep(invalid, 100))
+  expect_match(conditionMessage(err), "caf<e9>$")
+})
+
 test_that("covr_error message is capped at the default number of lines", {
   withr::local_options(warning.length = 8170)
   err <- covr_error_for(paste0("line ", 1:120))

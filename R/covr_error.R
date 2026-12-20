@@ -19,7 +19,7 @@ covr_error <- function(file) {
   lines <- readLines(file, warn = FALSE)
 
   # Skip header lines (until first >)
-  prompt <- grep("^>", lines)
+  prompt <- grep("^>", lines, useBytes = TRUE)
   if (length(prompt) > 0L) {
     lines <- lines[seq(prompt[[1L]], length(lines))]
   }
@@ -55,6 +55,10 @@ failure_message <- function(file, lines) {
   if (length(lines) > n) {
     lines <- lines[seq.int(length(lines) - n + 1L, length(lines))]
   }
+  # nchar() and substring() fail on bytes that are invalid in the native
+  # encoding, so show those as e.g. `<e9>` (#811)
+  bad <- !validEnc(lines)
+  lines[bad] <- iconv(lines[bad], "", "", sub = "byte")
   # characters in the last k lines, joined by newlines
   size <- rev(cumsum(rev(nchar(lines, "chars") + 1L))) - 1L
   keep <- which(size <= budget)
