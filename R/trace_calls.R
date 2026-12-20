@@ -17,14 +17,10 @@ trace_calls <- function(
   parent_ref = NULL,
   impute_ref = NULL
 ) {
-  # Construct the calls by hand to avoid a NOTE from R CMD check
   record_tests <- isTRUE(getOption("covr.record_tests", FALSE))
   count <- function(key, val) {
     count_call <- if (record_tests) {
-      as.call(list(
-        call(":::", as.symbol("covr"), as.symbol("count_and_record")),
-        key
-      ))
+      as.call(list(covr_call("count_and_record"), key))
     } else {
       # The `.Call` symbol rather than the `.Call` primitive itself: code that
       # walks the calls of a function and treats each function it finds as
@@ -220,7 +216,7 @@ trace_calls <- function(
 # an expression for `.Call`, as `R CMD check` of the base packages would report
 # every counter that calls `.Call` with a routine it can't find.
 count_routine <- function() {
-  the$count_routine %||% call(":::", as.symbol("covr"), as.symbol("covr_count"))
+  the$count_routine %||% covr_call("covr_count")
 }
 
 # Make `covr_count()` count the evaluations of `key` (see src/count.c). A key

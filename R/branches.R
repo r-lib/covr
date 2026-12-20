@@ -157,10 +157,17 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
   traced
 }
 
-# Constructed by hand like in `trace_calls()`, to avoid a NOTE from R CMD
-# check
+# The code covr adds to a package, the counters and the loader hooks (see
+# `add_hooks()`), qualifies every function it calls, in case the package masks
+# it (#807): `covr:::name` for covr's, constructed by hand like in
+# `trace_calls()` to avoid a NOTE from R CMD check, and `base::name` for base
+# R's.
 covr_call <- function(name) {
   call(":::", as.symbol("covr"), as.symbol(name))
+}
+
+base_call <- function(name) {
+  call("::", as.symbol("base"), as.symbol(name))
 }
 
 is_missing_arg <- function(x) {

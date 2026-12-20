@@ -800,15 +800,14 @@ add_hooks <- function(
   # Without a `trace_dir` the package is only measured when `COVR_TRACE_DIR`
   # is set when it is loaded. Otherwise it loads as installed, without covr.
   dormant <- is.null(trace_dir)
-  # The added lines run with the package namespace as their enclosure, after it
-  # has been lazy-loaded, so base functions are qualified in case the package
-  # masks them (#807).
-  active <- 'base::nzchar(base::Sys.getenv("COVR_TRACE_DIR"))'
-  trace_dir <- paste0(
-    "covr:::trace_dir_setting(",
-    if (dormant) "NULL" else encodeString(trace_dir, quote = '"'),
-    ")"
+  # The added code runs with the package namespace as its enclosure, after it
+  # has been lazy-loaded, so like the counters it is built as language objects
+  # whose every call is qualified with `covr_call()` or `base_call()`, in case
+  # the package masks the functions it calls (#807).
+  active <- bquote(
+    .(base_call("nzchar"))(.(base_call("Sys.getenv"))("COVR_TRACE_DIR"))
   )
+  trace_dir <- as.call(list(covr_call("trace_dir_setting"), trace_dir))
 
   load_script <- file.path(lib, pkg_name, "R", pkg_name)
   lines <- readLines(load_script)
@@ -824,76 +823,96 @@ add_hooks <- function(
         "Can't find where the loader script of {.pkg {pkg_name}} reads the package."
       )
     }
+    covr_db <- bquote(.(base_call("paste0"))(pkg, ".covr"))
+    if (dormant) {
+      covr_db <- call("if", active, covr_db, quote(pkg))
+    }
     lines[db_line] <- sub(
       '"R", pkg)',
-      if (dormant) {
-        paste0(
-          '"R", if (',
-          active,
-          ') base::paste0(pkg, ".covr") else pkg)'
-        )
-      } else {
-        '"R", base::paste0(pkg, ".covr"))'
-      },
+      paste0('"R", ', deparse_line(covr_db), ")"),
       lines[db_line],
       fixed = TRUE
     )
   }
+  event <- bquote(.(base_call("packageEvent"))(pkg, "onLoad"))
   # The hooks are marked, so `remove_covr_hooks()` can tell them apart from
   # those of the package or the user.
-  hook <- function(...) {
-    paste0(
-      "base::setHook(base::packageEvent(pkg, \"onLoad\"), ",
-      "base::structure(function(...) ",
-      ...,
-      ", covr_hook = TRUE))"
+  hook <- function(body) {
+    bquote(
+      .(base_call("setHook"))(
+        .(event),
+        .(base_call("structure"))(function(...) .(body), covr_hook = TRUE)
+      )
     )
   }
-  hooks <- c(
-    hook("base::options(covr.record_tests = ", record_tests, ")"),
-    hook("base::options(covr.full_traversal = ", isTRUE(full_traversal), ")"),
-    hook(
-      "base::options(covr.branch_coverage = ",
-      isTRUE(branch_coverage),
-      ")"
-    ),
+  option <- function(name, value) {
+    hook(as.call(c(base_call("options"), stats::setNames(list(value), name))))
+  }
+  hooks <- list(
+    option("covr.record_tests", record_tests),
+    option("covr.full_traversal", isTRUE(full_traversal)),
+    option("covr.branch_coverage", isTRUE(branch_coverage)),
     if (is.null(counters_file)) {
-      hook(
-        "covr:::trace_environment(ns, scope = ",
-        encodeString(pkg_name, quote = '"'),
-        ")"
-      )
+      hook(as.call(list(
+        covr_call("trace_environment"),
+        quote(ns),
+        scope = pkg_name
+      )))
     } else {
-      hook(
-        "covr:::restore_counters(ns, ",
-        "base::file.path(info$libname, pkg, \"R\", \"",
-        basename(counters_file),
-        "\"))"
-      )
+      hook(as.call(list(
+        covr_call("restore_counters"),
+        quote(ns),
+        bquote(
+          .(base_call("file.path"))(
+            info$libname,
+            pkg,
+            "R",
+            .(basename(counters_file))
+          )
+        )
+      )))
     },
-    hook("covr:::register_trace(ns, ", trace_dir, ")")
+    hook(as.call(list(covr_call("register_trace"), quote(ns), trace_dir)))
   )
+  hooks <- vcapply(hooks, deparse_line)
   if (dormant) {
-    hooks <- c(paste0("if (", active, ") {"), hooks, "}")
+    hooks <- c(paste0("if (", deparse_line(active), ") {"), hooks, "}")
   }
   # The hooks of an earlier load of the package in this process are left when
   # it is unloaded, so they are removed first: otherwise they would trace it
   # again, or trace a dormant one. With base R only, as a dormant package loads
   # without covr.
-  remove_hooks <- paste0(
-    "base::setHook(base::packageEvent(pkg, \"onLoad\"), ",
-    "base::Filter(function(hook) ",
-    "!base::isTRUE(base::attr(hook, \"covr_hook\")), ",
-    "base::getHook(base::packageEvent(pkg, \"onLoad\"))), \"replace\")"
+  keep <- bquote(
+    !.(base_call("isTRUE"))(.(base_call("attr"))(hook, "covr_hook"))
   )
-  lines <- append(lines, c(remove_hooks, hooks), length(lines) - 1L)
+  remove_hooks <- bquote(
+    .(base_call("setHook"))(
+      .(event),
+      .(base_call("Filter"))(
+        function(hook) .(keep),
+        .(base_call("getHook"))(.(event))
+      ),
+      "replace"
+    )
+  )
+  lines <- append(
+    lines,
+    c(deparse_line(remove_hooks), hooks),
+    length(lines) - 1L
+  )
 
   if (fix_mcexit) {
-    lines <- append(
-      lines,
-      paste0(if (dormant) paste0("if (", active, ") "), "covr:::fix_mcexit()")
-    )
+    fix <- as.call(list(covr_call("fix_mcexit")))
+    if (dormant) {
+      fix <- call("if", active, fix)
+    }
+    lines <- append(lines, deparse_line(fix))
   }
 
   writeLines(text = lines, con = load_script)
+}
+
+# Deparse the expression `x` to one line of R code
+deparse_line <- function(x) {
+  paste(deparse(x, width.cutoff = 500L), collapse = " ")
 }
