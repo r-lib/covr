@@ -38,7 +38,7 @@ coverage_to_markdown(cov)
 #> | File | Coverage |
 #> | :--- | ---: |
 #> | Total | 100.00% |
-#> | /tmp/RtmpCJgTcD/source.R18365f16ad86 | 100.00% |
+#> | /tmp/RtmpyQ1Yut/source.R191613320af | 100.00% |
 
 if (FALSE) { # \dontrun{
 # In a GitHub Actions step

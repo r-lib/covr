@@ -155,5 +155,5 @@ cat("add(1, 2) == 3", file = test_file)
 # Use file_coverage() to calculate test coverage
 file_coverage(source_files = source_file, test_files = test_file)
 #> Coverage: 100.00%
-#> /tmp/RtmpCJgTcD/file1836445f4e5e.R: 100.00%
+#> /tmp/RtmpyQ1Yut/file19166585b53c.R: 100.00%
 ```

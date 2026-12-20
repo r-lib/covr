@@ -2,6 +2,14 @@
 
 ## covr (development version)
 
+- [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
+  no longer forces the promises that a package’s code makes with
+  [`delayedAssign()`](https://rdrr.io/r/base/delayedAssign.html) when it
+  instruments the package after installing it, which saved their values,
+  e.g. a V8 context, for the processes that load the package. These
+  processes force them instead
+  ([\#808](https://github.com/r-lib/covr/issues/808)).
+
 - Instrumented code that splices with rlang’s `!!!`, e.g.
   `rlang::expr(switch(x, !!!arms))`, splices into the right call. The
   spliced expressions went into a counter instead, which left the
