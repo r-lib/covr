@@ -1,5 +1,10 @@
 # covr (development version)
 
+* `package_coverage()` no longer forces the promises that a package's code
+  makes with `delayedAssign()` when it instruments the package after installing
+  it, which saved their values, e.g. a V8 context, for the processes that load
+  the package. These processes force them instead (#808).
+
 * Instrumented code that splices with rlang's `!!!`, e.g.
   `rlang::expr(switch(x, !!!arms))`, splices into the right call. The spliced
   expressions went into a counter instead, which left the `switch()` with a

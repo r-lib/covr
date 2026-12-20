@@ -54,6 +54,103 @@ test_that("package_coverage() instruments functions that .onLoad() creates", {
   expect_equal(df$value[df$first_line == 18L], 0)
 })
 
+test_that("package_coverage() leaves the promises of the package's code to the processes that load it", {
+  skip_on_cran()
+  local_install_defaults()
+  path <- write_test_package(
+    withr::local_tempdir(),
+    "TestDelayed",
+    list(
+      a.R = c(
+        "delayedAssign(\"made_in\", {",
+        "  Sys.getpid()",
+        "})",
+        "f <- function() {",
+        "  made_in",
+        "}",
+        "delayedAssign(\"helper\", function(x) {",
+        "  x + 1",
+        "})",
+        "g <- function(x) helper(x)",
+        "delayedAssign(\"pi\", 42)",
+        "h <- function() pi",
+        "src <- srcfilecopy(\"x.R\", \"1\")",
+        "delayedAssign(\"pid\", Sys.getpid(), assign.env = src)",
+        "k <- function() src$pid",
+        "delayedAssign(\"a\", local({",
+        "  pid <- Sys.getpid()",
+        "  function() pid",
+        "}))",
+        "z <- function() a()",
+        "delayedAssign(\".Call\", function(...) stop(\"called\"))",
+        "funs <- list(function(x) {",
+        "  x * 2",
+        "})",
+        "delayedAssign(\"doubler\", funs[[1L]])",
+        "d <- function(x) doubler(x)",
+        "init <- function() {",
+        "  Sys.getpid()",
+        "}",
+        "delayedAssign(\"unused\", init())",
+        "state <- new.env()",
+        "delayedAssign(\"watched\", 1)",
+        ".onLoad <- function(libname, pkgname) {",
+        "  ns <- asNamespace(pkgname)",
+        "  rm(\"watched\", envir = ns)",
+        "  makeActiveBinding(\"watched\", function() state$read <- TRUE, ns)",
+        "}"
+      )
+    ),
+    namespace = "export(f, g, h, k, z, d)"
+  )
+  cov <- package_coverage(
+    path,
+    type = "none",
+    code = c(
+      "stopifnot(TestDelayed::f() == Sys.getpid())",
+      "stopifnot(TestDelayed::g(1) == 2)",
+      "stopifnot(TestDelayed::h() == 42)",
+      "stopifnot(TestDelayed::k() == Sys.getpid())",
+      "stopifnot(TestDelayed::z() == Sys.getpid())",
+      "stopifnot(TestDelayed::d(1) == 2)",
+      "stopifnot(is.null(TestDelayed:::state$read))"
+    )
+  )
+
+  df <- as.data.frame(cov)
+  expect_equal(df$value[df$first_line == 5L], 1)
+  expect_equal(df$value[df$first_line == 8L], 1)
+  expect_equal(df$value[df$first_line == 23L], 1)
+  # Only run by forcing `unused`
+  expect_equal(df$value[df$first_line == 28L], 0)
+})
+
+test_that("package_coverage() instruments the package if one of its promises fails", {
+  skip_on_cran()
+  # Before R 4.6, the promises that haven't been forced can't be left out
+  skip_if(getRversion() < "4.6.0")
+  local_install_defaults()
+  src <- withr::local_tempdir()
+  file.copy(test_path("TestInstrument"), src, recursive = TRUE)
+  cat(
+    "delayedAssign(\"unused\", stop(\"forced\"))\n",
+    file = file.path(src, "TestInstrument", "R", "f.R"),
+    append = TRUE
+  )
+  cov <- package_coverage(
+    file.path(src, "TestInstrument"),
+    type = "none",
+    code = c(
+      "stopifnot(covr:::is_traced(TestInstrument:::made))",
+      "stopifnot(inherits(try(TestInstrument:::unused, silent = TRUE), 'try-error'))",
+      "TestInstrument::f(1)"
+    )
+  )
+
+  df <- as.data.frame(cov)
+  expect_equal(df$value[df$first_line == 16L], 1)
+})
+
 test_that("branch coverage of the saved code survives loading the package again", {
   skip_on_cran()
   local_install_defaults()
@@ -112,6 +209,24 @@ test_that("instrument_package() leaves packages with functions in sysdata.rda", 
 
   expect_no_warning(file <- instrument_package(pkg, lib))
   expect_null(file)
+})
+
+test_that("instrument_installed_package() leaves packages whose code it can't read", {
+  skip_on_cran()
+  local_install_defaults()
+  lib <- withr::local_tempdir()
+  pkg <- as_package(test_path("TestInstrument"))
+  install_package(pkg, lib, getOption("covr.flags"), TRUE, byte_compile = FALSE)
+  # Compressed with xz
+  make_lazy_load_db <- get("makeLazyLoadDB", envir = asNamespace("tools"))
+  make_lazy_load_db(
+    list(f = function(x) x),
+    file.path(lib, "TestInstrument", "R", "TestInstrument"),
+    compress = 3L
+  )
+
+  expect_false(instrument_installed_package("TestInstrument", lib))
+  expect_false(isNamespaceLoaded("TestInstrument"))
 })
 
 test_that("instrument_installed_package() leaves the installed package if it fails", {

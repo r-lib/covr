@@ -243,12 +243,18 @@ instrument_main <- function() {
 # Instrument and byte-compile the functions of the installed package
 # `pkg_name` in the library `lib`, rewrite its lazy-load database with them
 # and save the counters. Returns `FALSE`, leaving the package as installed, if
-# its namespace is not just what is in the database.
+# its namespace is not just what is in the database, or the database can't be
+# read (see `read_code_db()`).
 instrument_installed_package <- function(pkg_name, lib) {
   base <- file.path(lib, pkg_name, "R", pkg_name)
   if (
     !file.exists(paste0(base, ".rdb")) || has_sysdata_functions(pkg_name, lib)
   ) {
+    return(FALSE)
+  }
+  map <- readRDS(paste0(base, ".rdx"))
+  objects <- read_code_db(base, map)
+  if (is.null(objects)) {
     return(FALSE)
   }
 
@@ -267,11 +273,22 @@ instrument_installed_package <- function(pkg_name, lib) {
   )
   options(opts)
   register_namespace(pkg_name, ns)
+  bind_delayed <- load_code_db(objects, base, ns)
   trace_environment(ns, scope = pkg_name)
   compiled <- !isFALSE(package_byte_compile(pkg_name, lib))
   if (compiled) {
     compile_replacements(scope_entry(pkg_name)$replacements)
   }
+  # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
+  # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
+  # directly, as the compiler inlines base functions that the namespace
+  # doesn't define, and counters that record tests don't call `.Call`. This is
+  # checked while the promises of the package's code are placeholders, as
+  # `dot_call()` would force one named `.Call`.
+  maskable <- !compiled &&
+    !isTRUE(getOption("covr.record_tests", FALSE)) &&
+    identical(dot_call(ns), as.symbol(".Call"))
+  delayed <- bind_delayed()
 
   # The functions hold promises that read the original database, which is left
   # as it is: the new one is written next to it, and the loader script that
@@ -289,23 +306,127 @@ instrument_installed_package <- function(pkg_name, lib) {
     },
     add = TRUE
   )
-  compress <- readRDS(paste0(base, ".rdx"))$compressed
   make_lazy_load_db <- get("makeLazyLoadDB", envir = asNamespace("tools"))
-  make_lazy_load_db(ns, new_base, compress = compress)
+  make_lazy_load_db(ns, new_base, compress = map$compressed)
   # Only the traces of this package: the namespaces it imports can be
   # instrumented packages too, whose traces are saved by their own process.
   counters <- list2env(scope_counters(pkg_name), parent = emptyenv())
   counters <- portable_srcfiles(counters)
-  # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
-  # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
-  # directly, as the compiler inlines base functions that the namespace
-  # doesn't define, and counters that record tests don't call `.Call`.
-  attr(counters, "maskable") <- !compiled &&
-    !isTRUE(getOption("covr.record_tests", FALSE)) &&
-    identical(dot_call(ns), as.symbol(".Call"))
+  attr(counters, "maskable") <- maskable
+  attr(counters, "delayed") <- delayed
   saveRDS(counters, counters_file)
   done <- TRUE
   TRUE
+}
+
+# The objects in the lazy-load database `base` of the code of a package, whose
+# map (the `.rdx` file) is `map`, by name, serialized: as `lazyLoadDBfetch()`
+# reads them, before it unserializes them. The namespace information is left
+# out, as the loader script of the package leaves it out (see
+# `load_code_db()`). `NULL` if they can't be read here, which doesn't happen
+# for the databases of `R CMD INSTALL`: it writes them in R's XDR format,
+# compressed with zlib (see `tools:::code2LazyLoadDB()`).
+read_code_db <- function(base, map) {
+  compressed <- map$compressed
+  if (!isTRUE(compressed) && !isFALSE(compressed)) {
+    return(NULL)
+  }
+  file <- paste0(base, ".rdb")
+  db <- readBin(file, "raw", file.size(file))
+  keys <- map$variables[names(map$variables) != ".__NAMESPACE__."]
+  objects <- lapply(keys, function(key) {
+    # The offset and length of the object, which starts with its length when
+    # it is compressed
+    if (compressed) {
+      memDecompress(db[key[[1L]] + 4L + seq_len(key[[2L]] - 4L)], "gzip")
+    } else {
+      db[key[[1L]] + seq_len(key[[2L]])]
+    }
+  })
+  xdr <- charToRaw("X\n")
+  if (all(vlapply(objects, function(x) identical(x[1:2], xdr)))) {
+    objects
+  }
+}
+
+# Bind the `objects` of the code of a package, from `read_code_db()`, in its
+# namespace `ns`, in place of the promises to read them that `lazyLoad()` made
+# when it was loaded. `lazyLoadDBfetch()` forces the objects that are
+# promises, made by `delayedAssign()` in the code of the package, so their
+# code would run in this process and the instrumented code would hold their
+# value, e.g. its process id or a connection that is closed when it exits
+# (#808). Until the function that is returned binds them, unforced, these are
+# active bindings that return `delayed_placeholder()`: `trace_environment()`
+# doesn't read active bindings, and the compiler and `dot_call()` find their
+# names in the namespace, rather than e.g. inlining base functions of the same
+# name. The function returns their names, so the processes that load the
+# package force them (see `restore_counters()`).
+#
+# The objects are unserialized with the hook of `lazyLoad()`, which restores
+# the environments they reference, so the source files they share are the
+# same. The promises to read the lines of these source files keep the frame of
+# `lazyLoadDBexec()`, which references this one, with all the objects, so
+# their lines are read before they are saved (see `force_srcfiles()`).
+load_code_db <- function(objects, base, ns) {
+  envhook <- lazyLoadDBexec(base, function(db) db$envhook)
+  delayed <- vlapply(objects, is_serialized_promise)
+  values <- lapply(objects[!delayed], unserialize, refhook = envhook)
+  force_srcfiles(values)
+  list2env(values, ns)
+  # Each promise as the only element of a list, which doesn't force it
+  promises <- lapply(objects[delayed], function(x) {
+    promise <- unserialize(wrap_serialized(x), refhook = envhook)
+    force_srcfiles(promise)
+    promise
+  })
+  for (name in names(promises)) {
+    rm(list = name, envir = ns)
+    makeActiveBinding(name, delayed_placeholder, ns)
+  }
+  function() {
+    for (name in names(promises)) {
+      rm(list = name, envir = ns)
+      list2env(stats::setNames(promises[[name]], name), ns)
+    }
+    names(promises)
+  }
+}
+
+# The value of the promises of a package's code while it is instrumented and
+# compiled (see `load_code_db()`): a function, so `dot_call()` finds that the
+# counters can't call `.Call` by name if one of them is named `.Call`.
+delayed_placeholder <- function() {
+  function(...) NULL
+}
+
+# Where the object serialized in `x`, in R's XDR format, starts: after the
+# header, which has the native encoding from version 3 of the format.
+serialized_object_start <- function(x) {
+  version <- readBin(x[3:6], "integer", endian = "big")
+  if (version == 2L) {
+    15L
+  } else {
+    19L + readBin(x[15:18], "integer", endian = "big")
+  }
+}
+
+# Whether the object serialized in `x` is a promise: the lowest byte of the
+# flags that it starts with is its type, which is 5 (`PROMSXP`).
+is_serialized_promise <- function(x) {
+  start <- serialized_object_start(x)
+  flags <- readBin(x[start + 0:3], "integer", endian = "big")
+  bitwAnd(flags, 255L) == 5L
+}
+
+# `x`, a serialized promise, as the only element of a list. Unserializing the
+# promise itself would return it as a value, which R forces when it is used,
+# while the promises in a list are bound unforced by `list2env()`, as
+# `lazyLoad()` does for the promises in environments.
+wrap_serialized <- function(x) {
+  start <- serialized_object_start(x)
+  # The flags of a list (`VECSXP`) without attributes, and its length
+  header <- writeBin(c(19L, 1L), raw(), endian = "big")
+  c(x[seq_len(start - 1L)], header, x[start:length(x)])
 }
 
 # `loadNamespace()` unregisters the namespace when it returns after loading the
@@ -388,7 +509,8 @@ compile_in_place <- function(fun) {
 # again by `pkgload::load_all()`. The same happens for a package that is
 # loaded again in the same process. Bindings that are still promises to read
 # the saved code are not forced for that, which would read all the functions
-# of the package.
+# of the package. The promises made by the package's code are forced though,
+# so the functions they make are instrumented (see `force_delayed()`).
 #
 # The counters are restored into the scope of the package, so the counters of
 # other packages that are restored in the same process are kept (#786).
@@ -414,6 +536,8 @@ restore_counters <- function(ns, file) {
   if (!is.null(entry$env) && !is.null(entry$trace_dir)) {
     try(save_trace_and_clear(entry$trace_dir, scope), silent = TRUE)
   }
+  # Before the counters are cleared, so what the promises run isn't counted
+  force_delayed(ns, attr(saved, "delayed"))
   clear_counters(scope)
   entry$replacements <- list()
   add_saved_counters(saved)
@@ -426,6 +550,27 @@ restore_counters <- function(ns, file) {
   entry$env <- ns
   trace_unforced_environment(ns, scope)
   invisible()
+}
+
+# Force the promises that the code of the package `ns` made, which are named
+# `delayed` (see `load_code_db()`), as when the package is instrumented when it
+# is loaded, so `trace_unforced_environment()` instruments the functions they
+# make. Those that `.onLoad()` removed or replaced with active bindings, which
+# run code when they are read, are left alone. One that fails is left unforced,
+# so the package gets its error when it uses it, and from R 4.6
+# `trace_unforced_environment()` leaves it out rather than failing.
+force_delayed <- function(ns, delayed) {
+  for (name in delayed) {
+    if (
+      exists(name, envir = ns, inherits = FALSE) &&
+        !bindingIsActive(name, ns)
+    ) {
+      tryCatch(
+        get(name, envir = ns, inherits = FALSE),
+        error = function(e) NULL
+      )
+    }
+  }
 }
 
 # The saved code was instrumented before `.onLoad()` ran, so unless it was
