@@ -19,7 +19,7 @@ covr_error <- function(file) {
   lines <- readLines(file, warn = FALSE)
 
   # Skip header lines (until first >)
-  prompt <- grep("^>", lines)
+  prompt <- grep("^>", lines, useBytes = TRUE)
   if (length(prompt) > 0L) {
     lines <- lines[seq(prompt[[1L]], length(lines))]
   }
@@ -55,6 +55,19 @@ failure_message <- function(file, lines) {
   if (length(lines) > n) {
     lines <- lines[seq.int(length(lines) - n + 1L, length(lines))]
   }
+  # nchar() and substring() fail on bytes that are invalid in the native
+  # encoding, so show those as e.g. `<e9>` (#811). iconv() lets some invalid
+  # sequences through (e.g. above U+10FFFF on glibc), so escape all non-ASCII
+  # bytes of lines that are still invalid.
+  bad <- !validEnc(lines)
+  lines[bad] <- iconv(lines[bad], "", "", sub = "byte")
+  bad <- !validEnc(lines)
+  lines[bad] <- vapply(
+    lines[bad],
+    escape_non_ascii,
+    character(1),
+    USE.NAMES = FALSE
+  )
   # characters in the last k lines, joined by newlines
   size <- rev(cumsum(rev(nchar(lines, "chars") + 1L))) - 1L
   keep <- which(size <= budget)
@@ -65,6 +78,14 @@ failure_message <- function(file, lines) {
     lines <- substring(last, nchar(last, "chars") - budget + 1L)
   }
   paste0(header, paste(lines, collapse = "\n"))
+}
+
+escape_non_ascii <- function(x) {
+  bytes <- charToRaw(x)
+  chars <- rawToChar(bytes, multiple = TRUE)
+  high <- bytes >= as.raw(0x80)
+  chars[high] <- sprintf("<%02x>", as.integer(bytes[high]))
+  paste(chars, collapse = "")
 }
 
 #' @export
