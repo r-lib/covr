@@ -931,7 +931,7 @@ rstudio_active_project <- function() rstudioapi::getActiveProject() # nocov
 
 addin_report <- function() {
   pkg <- as_package(rstudio_active_project() %||% getwd())
-  message("Calculating test coverage for ", pkg$package, "...")
+  covr_inform("Calculating test coverage for {.pkg {pkg$package}}...")
 
   report(package_coverage(pkg$path))
 }

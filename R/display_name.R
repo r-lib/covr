@@ -12,7 +12,9 @@
 #' cov <- code_coverage("f <- function(x) x + 1", "f(1)")
 #' display_name(cov)
 display_name <- function(x) {
-  stopifnot(inherits(x, "coverage"))
+  if (!inherits(x, "coverage")) {
+    covr_abort("{.arg x} must be a {.cls coverage} object.")
+  }
   if (length(x) == 0) {
     return()
   }

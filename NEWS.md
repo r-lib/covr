@@ -1,5 +1,11 @@
 # covr (development version)
 
+* A command that covr runs, e.g. git, now fails with a cli error like covr's
+  other errors rather than `running command '...' had status ...`, and
+  `display_name()` reports an `x` that isn't a coverage object the same way.
+  covr's progress messages, and the command output it shows, are cli messages
+  too (#819).
+
 * `package_coverage()` no longer forces the promises that a package's code
   makes with `delayedAssign()` when it instruments the package after installing
   it, which saved their values, e.g. a V8 context, for the processes that load

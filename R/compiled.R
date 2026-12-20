@@ -271,13 +271,13 @@ resolve_gcov <- function() {
 # the package was compiled with a different gcc than the gcov used (#537).
 gcov_run <- function(gcov_path, args, quiet = TRUE) {
   if (!quiet) {
-    message(wrap_command(command_line(gcov_path, args)))
+    covr_inform(output = wrap_command(command_line(gcov_path, args)))
   }
   res <- run_command(gcov_path, args)
   status <- res$status
   output <- c(res$stdout, res$stderr)
   if (!quiet && length(output)) {
-    message(paste(output, collapse = "\n"))
+    covr_inform(output = output)
   }
   if (status != 0L) {
     covr_abort(
@@ -394,8 +394,7 @@ run_gcov <- function(
     }
 
     if (!quiet) {
-      message("gcov output for ", src, ":")
-      message(paste(gcov_outputs, collapse = "\n"))
+      covr_inform("gcov output for {.file {src}}:", output = gcov_outputs)
     }
 
     if (clean) {
@@ -405,8 +404,10 @@ run_gcov <- function(
       gcov_output_targets <- sub(".", gcov_output_base, gcov_outputs)
 
       if (!quiet) {
-        message("gcov output targets for ", src, ":")
-        message(paste(gcov_output_targets, collapse = "\n"))
+        covr_inform(
+          "gcov output targets for {.file {src}}:",
+          output = gcov_output_targets
+        )
       }
 
       lapply(
@@ -416,7 +417,7 @@ run_gcov <- function(
 
       on.exit({
         if (!quiet) {
-          message("Moving gcov outputs to covr directory.\n")
+          covr_inform("Moving gcov outputs to the covr directory.")
         }
         file.rename(gcov_outputs, gcov_output_targets)
       })
@@ -455,7 +456,7 @@ run_gcov <- function(
             (!length(res$outputs) || inherits(res$coverage, "error"))
         ) {
           if (!quiet) {
-            message("Falling back to gcov's text output for ", src)
+            covr_inform("Falling back to gcov's text output for {.file {src}}.")
           }
           res <- run_gcov_format(src, text_format())
         }

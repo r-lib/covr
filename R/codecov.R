@@ -226,7 +226,7 @@ codecov <- function(
   }
 
   if (!quiet && is.character(upload$url)) {
-    message("Coverage uploaded to Codecov: ", upload$url)
+    covr_inform("Coverage uploaded to Codecov: {.url {upload$url}}")
   }
   invisible(upload)
 }

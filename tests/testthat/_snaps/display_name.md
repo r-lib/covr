@@ -3,6 +3,6 @@
     Code
       display_name(list())
     Condition
-      Error in `display_name()`:
-      ! inherits(x, "coverage") is not TRUE
+      Error:
+      ! `x` must be a <coverage> object.
 

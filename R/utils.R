@@ -170,9 +170,10 @@ is_windows <- function() {
   .Platform$OS.type == "windows"
 }
 
-# Signal errors and warnings formatted by cli without needing rlang. `message`
-# is a cli bullet vector interpolated in `.envir`; `output` lines (e.g. from an
-# external command or server) are appended as is; `...` adds condition fields.
+# Signal errors, warnings and messages formatted by cli without needing rlang.
+# `message` is a cli bullet vector interpolated in `.envir`; `output` lines
+# (e.g. from an external command or server) are appended as is; `...` adds
+# condition fields.
 covr_abort <- function(
   message,
   ...,
@@ -207,6 +208,24 @@ covr_warn <- function(
   ))
 }
 
+# Messages can be only `output`, e.g. a command's output shown as it is.
+covr_inform <- function(
+  message = NULL,
+  output = NULL,
+  .envir = parent.frame()
+) {
+  base::message(structure(
+    list(
+      message = paste0(
+        cnd_message(cli::format_message, message, output, .envir),
+        "\n"
+      ),
+      call = NULL
+    ),
+    class = c("message", "condition")
+  ))
+}
+
 # The deprecated functions that have warned in this session.
 deprecation_warned <- new.env(parent = emptyenv())
 
@@ -228,7 +247,10 @@ warn_deprecated <- function(old, new, interactive_only = FALSE) {
 }
 
 cnd_message <- function(format, message, output, .envir) {
-  paste(c(format(message, .envir = .envir), output), collapse = "\n")
+  if (!is.null(message)) {
+    message <- format(message, .envir = .envir)
+  }
+  paste(c(message, output), collapse = "\n")
 }
 
 as_package <- function(path) {

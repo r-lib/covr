@@ -58,6 +58,15 @@ test_that("system_output() errors if the command fails", {
   )
 })
 
+test_that("system_output() shows braces in the command and its output as is", {
+  skip_on_os("windows")
+
+  expect_snapshot(
+    system_output("sh", c("-c", "echo '{x}' >&2; exit 1", "{y}")),
+    error = TRUE
+  )
+})
+
 test_that("system_output() shows the command's standard error unless quiet", {
   skip_on_os("windows")
 

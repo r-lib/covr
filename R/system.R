@@ -50,16 +50,13 @@ system_output <- function(
 ) {
   res <- run_command(cmd, args, env)
   if (!quiet && length(res$stderr)) {
-    message(paste(res$stderr, collapse = "\n"))
+    covr_inform(output = res$stderr)
   }
   if (res$status != 0L) {
-    stop(
-      "running command '",
-      command_line(cmd, args),
-      "' had status ",
-      res$status,
-      call. = FALSE
-    )
+    covr_abort(c(
+      "Command {.code {command_line(cmd, args)}} failed.",
+      x = "Exit status {res$status}."
+    ))
   }
   res$stdout
 }
