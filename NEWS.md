@@ -7,6 +7,10 @@
 * `package_coverage()` again works with packages that define their own versions
   of base functions such as `structure()`, which the hooks covr adds to the
   package's loader script called instead of the base ones (#807).
+* `package_coverage()` leaves out the compiled objects gcov can't read, e.g.
+  as a second build of their sources overwrote their `.gcno` files, with a
+  warning, rather than failing and losing the coverage of the whole package.
+  It still fails if gcov can't read any of them (#810).
 
 # covr 4.1.0
 

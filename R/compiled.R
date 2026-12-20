@@ -286,7 +286,10 @@ gcov_run <- function(gcov_path, args, quiet = TRUE) {
         x = "Exit status {status}.",
         i = if (length(output)) "gcov output:"
       ),
-      output = output
+      status = status,
+      gcov_output = output,
+      output = output,
+      class = "covr_gcov_error"
     )
   }
   invisible(output)
@@ -374,12 +377,21 @@ run_gcov <- function(
 
   run_gcov_format <- function(src, format) {
     before <- gcov_reports(format$pattern)
-    gcov_run(
-      gcov_path,
-      args = c(gcov_args, src, format$args, "-p", "-o", dirname(src)),
-      quiet = quiet
+    failure <- tryCatch(
+      gcov_run(
+        gcov_path,
+        args = c(gcov_args, src, format$args, "-p", "-o", dirname(src)),
+        quiet = quiet
+      ),
+      covr_gcov_error = function(e) e
     )
     gcov_outputs <- new_gcov_reports(before, gcov_reports(format$pattern))
+    # gcov can write reports before it fails, e.g. on a `.gcda` file that
+    # doesn't match its `.gcno` file, which aren't to be trusted.
+    if (inherits(failure, "covr_gcov_error")) {
+      unlink(gcov_outputs, expand = FALSE)
+      stop(failure)
+    }
 
     if (!quiet) {
       message("gcov output for ", src, ":")
@@ -441,13 +453,54 @@ run_gcov <- function(
     res$coverage
   }
 
-  res <- compact(unlist(lapply(gcov_inputs, run_gcov_one), recursive = FALSE))
+  # An object gcov can't read, e.g. one whose `.gcno` file was overwritten by
+  # a second build of its source (#810), is left out with a warning rather
+  # than losing the coverage of the whole package. If gcov can read none of
+  # them, e.g. as it's from another compiler (#537), that's an error.
+  failures <- list()
+  res <- lapply(gcov_inputs, function(src) {
+    tryCatch(run_gcov_one(src), covr_gcov_error = function(e) {
+      failures[[src]] <<- e
+      NULL
+    })
+  })
+  if (length(failures)) {
+    if (length(failures) == length(gcov_inputs)) {
+      stop(failures[[1]])
+    }
+    warn_gcov_failures(failures)
+  }
+  res <- compact(unlist(res, recursive = FALSE))
 
   if (!length(res) && length(gcov_inputs)) {
     covr_warn("Can't find any coverage in the gcov output.")
   }
 
   res
+}
+
+# Warns that the objects whose `.gcno` files are the names of `failures` were
+# left out, as gcov failed on them with the errors in `failures`.
+warn_gcov_failures <- function(failures) {
+  files <- names(failures)
+  status <- vapply(failures, `[[`, numeric(1), "status")
+  output <- unlist(lapply(failures, `[[`, "gcov_output"), use.names = FALSE)
+  objects <- paste0(
+    "{.file {files[[",
+    seq_along(files),
+    "]]}}: exit status {status[[",
+    seq_along(files),
+    "]]}."
+  )
+  names(objects) <- rep("x", length(objects))
+  covr_warn(
+    c(
+      "Can't run gcov on {length(files)} object{?s}, leaving {?it/them} out.",
+      objects,
+      i = if (length(output)) "gcov output:"
+    ),
+    output = output
+  )
 }
 
 line_coverages <- function(source_file, matches, values, functions) {
