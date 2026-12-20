@@ -3,6 +3,12 @@
 ## covr (development version)
 
 - [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
+  now reports failing code whose output has bytes that are not valid in
+  the session’s encoding, showing them as e.g. `<e9>` in the error
+  message. Building that message used to throw an unrelated error, which
+  `allow_failures = TRUE` didn’t catch
+  ([\#811](https://github.com/r-lib/covr/issues/811)).
+- [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
   again works with packages that define their own versions of base
   functions such as
   [`structure()`](https://rdrr.io/r/base/structure.html), which the
