@@ -56,7 +56,9 @@ failure_message <- function(file, lines) {
     lines <- lines[seq.int(length(lines) - n + 1L, length(lines))]
   }
   # nchar() and substring() fail on bytes that are invalid in the native
-  # encoding, so show those as e.g. `<e9>` (#811)
+  # encoding, so show those as e.g. `<e9>` (#811). iconv() lets some invalid
+  # sequences through (e.g. above U+10FFFF on glibc), so escape all non-ASCII
+  # bytes of lines that are still invalid.
   bad <- !validEnc(lines)
   lines[bad] <- iconv(lines[bad], "", "", sub = "byte")
   # characters in the last k lines, joined by newlines
@@ -69,6 +71,14 @@ failure_message <- function(file, lines) {
     lines <- substring(last, nchar(last, "chars") - budget + 1L)
   }
   paste0(header, paste(lines, collapse = "\n"))
+}
+
+escape_non_ascii <- function(x) {
+  bytes <- charToRaw(x)
+  chars <- rawToChar(bytes, multiple = TRUE)
+  high <- bytes >= as.raw(0x80)
+  chars[high] <- sprintf("<%02x>", as.integer(bytes[high]))
+  paste(chars, collapse = "")
 }
 
 #' @export
