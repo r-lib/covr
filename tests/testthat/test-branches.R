@@ -105,10 +105,13 @@ test_that("`switch()` with arms in `...` has no branches", {
   expect_equal(NROW(tally_coverage(cov, by = "branch")), 0)
 })
 
-test_that("`switch()` with arms spliced with `!!!` has no branches (#809)", {
+test_that("`switch()` with arguments spliced with `!!!` has no branches (#809)", {
   cov <- branch_coverage(
-    "f <- function(arms) eval(rlang::expr(switch(2, !!!arms)))",
-    "stopifnot(identical(f(list(1, 2)), 2))"
+    c(
+      "f <- function(arms) eval(rlang::expr(switch(2, !!!arms)))",
+      "g <- function(xs) eval(rlang::expr(switch(!!!xs, 42, 43)))"
+    ),
+    "stopifnot(identical(f(list(1, 2)), 2), identical(g(list(2, 1)), 42))"
   )
   expect_equal(NROW(tally_coverage(cov, by = "branch")), 0)
 })

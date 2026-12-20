@@ -139,13 +139,18 @@ trace_calls <- function(
       # `!!!` splices into the call it is an argument of when the code is
       # quoted by rlang (e.g. `rlang::expr({ !!!body })` or
       # `switch(x, !!!arms)`), so a counter around it would get the spliced
-      # expressions instead, e.g. leaving `switch()` a single arm (#809).
-      # Conditionals in its operand, which runs when the code is quoted, still
-      # get counters.
-      as.call(recurse_imputed(
+      # expressions instead, e.g. leaving `switch()` a single arm (#809). The
+      # counter goes in its operand, which runs when the code is quoted, or
+      # when it is evaluated as three negations.
+      key <- if (!is.null(parent_ref)) new_counter(parent_ref, parent_functions)
+      res <- as.call(recurse_imputed(
         x,
         if (is.null(parent_ref)) impute_ref else function() parent_ref
       ))
+      if (!is.null(key)) {
+        res[[2L]][[2L]][[2L]] <- count(key, res[[2L]][[2L]][[2L]])
+      }
+      res
     } else if (!is.null(parent_ref)) {
       key <- new_counter(parent_ref, parent_functions)
       count(key, as.call(recurse_imputed(x, function() parent_ref)))
