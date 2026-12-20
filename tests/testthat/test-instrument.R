@@ -54,7 +54,7 @@ test_that("package_coverage() instruments functions that .onLoad() creates", {
   expect_equal(df$value[df$first_line == 18L], 0)
 })
 
-test_that("package_coverage() leaves the promises of the package's code to the process that uses them", {
+test_that("package_coverage() leaves the promises of the package's code to the processes that load it", {
   skip_on_cran()
   local_install_defaults()
   path <- write_test_package(
@@ -67,19 +67,34 @@ test_that("package_coverage() leaves the promises of the package's code to the p
         "})",
         "f <- function() {",
         "  made_in",
-        "}"
+        "}",
+        "delayedAssign(\"helper\", function(x) {",
+        "  x + 1",
+        "})",
+        "g <- function(x) helper(x)",
+        "delayedAssign(\"pi\", 42)",
+        "h <- function() pi",
+        "src <- srcfilecopy(\"x.R\", \"1\")",
+        "delayedAssign(\"pid\", Sys.getpid(), assign.env = src)",
+        "k <- function() src$pid"
       )
     ),
-    namespace = "export(f)"
+    namespace = "export(f, g, h, k)"
   )
   cov <- package_coverage(
     path,
     type = "none",
-    code = "stopifnot(TestDelayed::f() == Sys.getpid())"
+    code = c(
+      "stopifnot(TestDelayed::f() == Sys.getpid())",
+      "stopifnot(TestDelayed::g(1) == 2)",
+      "stopifnot(TestDelayed::h() == 42)",
+      "stopifnot(TestDelayed::k() == Sys.getpid())"
+    )
   )
 
   df <- as.data.frame(cov)
   expect_equal(df$value[df$first_line == 5L], 1)
+  expect_equal(df$value[df$first_line == 8L], 1)
 })
 
 test_that("branch coverage of the saved code survives loading the package again", {

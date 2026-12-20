@@ -434,7 +434,10 @@ drop_parse_data <- function(counters) {
 # the package, or of covr for code that covr adds. Forced promises only keep
 # their value. The source files are found as `makeLazyLoadDB()` finds them, in
 # `object`, e.g. also in the methods tables of S4 generics, which hold the
-# methods of other packages. Promises in `object` are not forced.
+# methods of other packages. Promises in `object` are not forced. Only the
+# lines and parse data of the source files are read, which are what lazy-load
+# databases read lazily: other bindings, which packages can add, may be
+# promises to run their code.
 force_srcfiles <- function(object) {
   done <- new.env(parent = emptyenv())
   invisible(serialize(
@@ -443,7 +446,7 @@ force_srcfiles <- function(object) {
     refhook = function(x) {
       if (inherits(x, "srcfile") && is.null(done[[address(x)]])) {
         done[[address(x)]] <- TRUE
-        for (name in ls(x, all.names = TRUE)) {
+        for (name in intersect(c("lines", "parseData"), ls(x))) {
           get(name, envir = x)
         }
       }

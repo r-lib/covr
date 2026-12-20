@@ -20,8 +20,8 @@
   package's loader script called instead of the base ones (#807).
 * `package_coverage()` no longer forces the promises that a package's code
   makes with `delayedAssign()` when it instruments the package after installing
-  it, so they are forced by the process that uses them, e.g. the one that runs
-  the tests, rather than one that has exited (#808).
+  it, which saved their values, e.g. a V8 context, for the processes that load
+  the package. They are forced when these load it instead (#808).
 
 # covr 4.1.0
 
