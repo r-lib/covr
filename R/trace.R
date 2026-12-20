@@ -99,7 +99,7 @@ dot_call <- function(env) {
   if (is.null(fun) || identical(fun, base::.Call)) {
     as.symbol(".Call")
   } else {
-    quote(base::.Call)
+    base_call(".Call")
   }
 }
 

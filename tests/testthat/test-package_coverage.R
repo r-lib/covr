@@ -369,6 +369,57 @@ test_that("add_hooks() works when the package masks base functions (#807)", {
   }
 })
 
+test_that("add_hooks() qualifies every function the hooks call (#817)", {
+  # The functions called by name, except those of `::` and `:::` calls
+  called <- function(x) {
+    if (!is.call(x)) {
+      return(character())
+    }
+    fun <- x[[1]]
+    if (identical(fun, as.symbol("::")) || identical(fun, as.symbol(":::"))) {
+      return(character())
+    }
+    args <- as.list(x)[-1]
+    if (identical(fun, as.symbol("function"))) {
+      args <- args[2]
+    }
+    c(
+      if (is.symbol(fun)) as.character(fun) else called(fun),
+      unlist(lapply(args, called))
+    )
+  }
+  syntax <- c("{", "if", "function", "!", "$")
+  # Called by the loader script of R, not by the hooks
+  loader <- c("local", "<-", "file.path")
+  pkg <- "pkg"
+
+  for (trace_dir in list(NULL, "lib")) {
+    for (counters_file in list(NULL, "counters.rds")) {
+      lib <- withr::local_tempdir()
+      dir.create(file.path(lib, pkg, "R"), recursive = TRUE)
+      load_script <- file.path(lib, pkg, "R", pkg)
+      writeLines(
+        c(
+          "local({",
+          "dbbase <- file.path(info$libname, pkg, \"R\", pkg)",
+          "})"
+        ),
+        load_script
+      )
+      add_hooks(
+        pkg,
+        lib,
+        fix_mcexit = TRUE,
+        counters_file = counters_file,
+        trace_dir = trace_dir
+      )
+
+      calls <- unlist(lapply(parse(load_script), called))
+      expect_equal(setdiff(calls, c(syntax, loader)), character())
+    }
+  }
+})
+
 test_that("run_vignettes reports failures to build the vignettes", {
   lib <- withr::local_tempdir()
   pkg <- list(package = "TestMissing", path = file.path(lib, "missing"))
