@@ -2,6 +2,14 @@
 
 ## covr (development version)
 
+- A command that covr runs, e.g. git, now fails with a cli error like
+  covr’s other errors rather than
+  `running command '...' had status ...`, and
+  [`display_name()`](https://covr.r-lib.org/dev/reference/display_name.md)
+  reports an `x` that isn’t a coverage object the same way. covr’s
+  progress messages, and the command output it shows, are cli messages
+  too ([\#819](https://github.com/r-lib/covr/issues/819)).
+
 - [`package_coverage()`](https://covr.r-lib.org/dev/reference/package_coverage.md)
   no longer forces the promises that a package’s code makes with
   [`delayedAssign()`](https://rdrr.io/r/base/delayedAssign.html) when it
