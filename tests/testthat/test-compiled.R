@@ -780,12 +780,23 @@ test_that("run_gcov leaves out objects gcov can't read (#810)", {
     })))
   }
 
-  expect_snapshot(res <- run_gcov(pkg, gcov_path = "gcov"))
+  expect_snapshot(
+    res <- run_gcov(pkg, gcov_path = "gcov"),
+    transform = function(x) gsub(basename(pkg), "<pkg>", x, fixed = TRUE)
+  )
   expect_equal(covered_files(res), "f.c")
   expect_equal(
     list.files(src, recursive = TRUE),
     c("f.c", "f.gcno", "lib/g.c", "lib/g.gcno")
   )
+
+  res <- suppressWarnings(run_gcov(pkg, clean = FALSE, gcov_path = "gcov"))
+  expect_equal(covered_files(res), "f.c")
+  expect_equal(
+    list.files(file.path(pkg, "covr"), recursive = TRUE),
+    "f.gcno/f.c.gcov"
+  )
+  unlink(file.path(pkg, "covr"), recursive = TRUE)
 
   unlink(file.path(src, "f.gcno"))
   expect_snapshot(run_gcov(pkg, gcov_path = "gcov"), error = TRUE)

@@ -123,7 +123,7 @@
     Condition
       Warning:
       Can't run gcov on 1 object, leaving it out.
-      x './lib/g.gcno': exit status 5.
+      x '<pkg>/src/lib/g.gcno': exit status 5.
       i gcov output:
       Creating 'lib#g.c.gcov'
       ./lib/g.gcda:stamp mismatch with notes file

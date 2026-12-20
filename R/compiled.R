@@ -456,11 +456,19 @@ run_gcov <- function(
   # An object gcov can't read, e.g. one whose `.gcno` file was overwritten by
   # a second build of its source (#810), is left out with a warning rather
   # than losing the coverage of the whole package. If gcov can read none of
-  # them, e.g. as it's from another compiler (#537), that's an error.
+  # them, e.g. as it's from another compiler (#537), that's an error. The
+  # objects are named with the package directory, e.g. `pkgA/src/lib/a.gcno`,
+  # as `package_coverage()` can measure several packages with objects of the
+  # same name.
   failures <- list()
   res <- lapply(gcov_inputs, function(src) {
     tryCatch(run_gcov_one(src), covr_gcov_error = function(e) {
-      failures[[src]] <<- e
+      object <- file.path(
+        basename(dirname(src_path)),
+        "src",
+        sub("^[.]/", "", src)
+      )
+      failures[[object]] <<- e
       NULL
     })
   })
