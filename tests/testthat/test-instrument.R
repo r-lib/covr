@@ -76,10 +76,16 @@ test_that("package_coverage() leaves the promises of the package's code to the p
         "h <- function() pi",
         "src <- srcfilecopy(\"x.R\", \"1\")",
         "delayedAssign(\"pid\", Sys.getpid(), assign.env = src)",
-        "k <- function() src$pid"
+        "k <- function() src$pid",
+        "delayedAssign(\"a\", local({",
+        "  pid <- Sys.getpid()",
+        "  function() pid",
+        "}))",
+        "z <- function() a()",
+        "delayedAssign(\".Call\", function(...) stop(\"called\"))"
       )
     ),
-    namespace = "export(f, g, h, k)"
+    namespace = "export(f, g, h, k, z)"
   )
   cov <- package_coverage(
     path,
@@ -88,7 +94,8 @@ test_that("package_coverage() leaves the promises of the package's code to the p
       "stopifnot(TestDelayed::f() == Sys.getpid())",
       "stopifnot(TestDelayed::g(1) == 2)",
       "stopifnot(TestDelayed::h() == 42)",
-      "stopifnot(TestDelayed::k() == Sys.getpid())"
+      "stopifnot(TestDelayed::k() == Sys.getpid())",
+      "stopifnot(TestDelayed::z() == Sys.getpid())"
     )
   )
 

@@ -275,15 +275,20 @@ instrument_installed_package <- function(pkg_name, lib) {
   register_namespace(pkg_name, ns)
   bind_delayed <- load_code_db(objects, base, ns)
   trace_environment(ns, scope = pkg_name)
-  # Before the functions are compiled, so the compiler finds the promises in
-  # the namespace rather than e.g. inlining base functions of the same name, as
-  # when `R CMD INSTALL` compiles the package. Like it, the compiler forces
-  # those that the functions call.
-  delayed <- bind_delayed()
   compiled <- !isFALSE(package_byte_compile(pkg_name, lib))
   if (compiled) {
     compile_replacements(scope_entry(pkg_name)$replacements)
   }
+  # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
+  # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
+  # directly, as the compiler inlines base functions that the namespace
+  # doesn't define, and counters that record tests don't call `.Call`. This is
+  # checked before the promises of the package's code are bound, as
+  # `dot_call()` would force one named `.Call`.
+  maskable <- !compiled &&
+    !isTRUE(getOption("covr.record_tests", FALSE)) &&
+    identical(dot_call(ns), as.symbol(".Call"))
+  delayed_functions <- bind_delayed()
 
   # The functions hold promises that read the original database, which is left
   # as it is: the new one is written next to it, and the loader script that
@@ -307,14 +312,8 @@ instrument_installed_package <- function(pkg_name, lib) {
   # instrumented packages too, whose traces are saved by their own process.
   counters <- list2env(scope_counters(pkg_name), parent = emptyenv())
   counters <- portable_srcfiles(counters)
-  # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
-  # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
-  # directly, as the compiler inlines base functions that the namespace
-  # doesn't define, and counters that record tests don't call `.Call`.
-  attr(counters, "maskable") <- !compiled &&
-    !isTRUE(getOption("covr.record_tests", FALSE)) &&
-    identical(dot_call(ns), as.symbol(".Call"))
-  attr(counters, "delayed") <- delayed
+  attr(counters, "maskable") <- maskable
+  attr(counters, "delayed_functions") <- delayed_functions
   saveRDS(counters, counters_file)
   done <- TRUE
   TRUE
@@ -356,32 +355,74 @@ read_code_db <- function(base, map) {
 # promises, made by `delayedAssign()` in the code of the package, so their
 # code would run in this process and the instrumented code would hold their
 # value, e.g. its process id or a connection that is closed when it exits
-# (#808). These are left out, so `trace_environment()` doesn't read them, and
-# the function that is returned binds them, unforced, and returns their names,
-# so they are forced by the processes that load the package, as when it is
-# instrumented when it is loaded (see `restore_counters()`). The objects are
-# unserialized with the hook of `lazyLoad()`, which restores the environments
-# they reference, so the source files they share are the same. The promises to
-# read the lines of these source files keep the frame of `lazyLoadDBexec()`,
-# which references this one, with all the objects, so their lines are read
-# before they are saved (see `force_srcfiles()`).
+# (#808). Until the function that is returned binds them, unforced, these are
+# active bindings that return `delayed_placeholder()`: `trace_environment()`
+# doesn't read active bindings, and the compiler and `dot_call()` find their
+# names in the namespace, rather than e.g. inlining base functions of the same
+# name. The processes that load the package force the promises when they use
+# them, as when it is not instrumented, except those that make functions,
+# whose names the function returns: `restore_counters()` forces these when the
+# package is loaded, so the functions they make are instrumented, as when the
+# package is instrumented when it is loaded.
+#
+# The objects are unserialized with the hook of `lazyLoad()`, which restores
+# the environments they reference, so the source files they share are the
+# same. The promises to read the lines of these source files keep the frame of
+# `lazyLoadDBexec()`, which references this one, with all the objects, so
+# their lines are read before they are saved (see `force_srcfiles()`).
 load_code_db <- function(objects, base, ns) {
   envhook <- lazyLoadDBexec(base, function(db) db$envhook)
   delayed <- vlapply(objects, is_serialized_promise)
   values <- lapply(objects[!delayed], unserialize, refhook = envhook)
   force_srcfiles(values)
   list2env(values, ns)
-  rm(list = names(objects)[delayed], envir = ns)
-  delayed <- lapply(objects[delayed], wrap_serialized)
-  function() {
-    for (name in names(delayed)) {
-      promise <- unserialize(delayed[[name]], refhook = envhook)
-      force_srcfiles(promise)
-      names(promise) <- name
-      list2env(promise, ns)
-    }
-    names(delayed)
+  # Each promise as the only element of a list, which doesn't force it
+  promises <- lapply(objects[delayed], function(x) {
+    promise <- unserialize(wrap_serialized(x), refhook = envhook)
+    force_srcfiles(promise)
+    promise
+  })
+  for (name in names(promises)) {
+    rm(list = name, envir = ns)
+    makeActiveBinding(name, delayed_placeholder, ns)
   }
+  function() {
+    for (name in names(promises)) {
+      rm(list = name, envir = ns)
+      list2env(stats::setNames(promises[[name]], name), ns)
+    }
+    names(promises)[vlapply(promises, promise_makes_function)]
+  }
+}
+
+# The value of the promises of a package's code while it is instrumented and
+# compiled (see `load_code_db()`): a function, so `dot_call()` finds that the
+# counters can't call `.Call` by name if one of them is named `.Call`.
+delayed_placeholder <- function() {
+  function(...) NULL
+}
+
+# Whether the code of the promise in the list `x` (see `load_code_db()`) has a
+# function in it, read without forcing the promise.
+promise_makes_function <- function(x) {
+  env <- list2env(stats::setNames(x, "x"), parent = emptyenv())
+  has_function_call(do.call(substitute, list(quote(x), env)))
+}
+
+# Whether the code `x` has a call to `function` in it.
+has_function_call <- function(x) {
+  if (!is.call(x)) {
+    return(FALSE)
+  }
+  if (identical(x[[1L]], as.name("function"))) {
+    return(TRUE)
+  }
+  for (i in seq_along(x)) {
+    if (is.call(x[[i]]) && has_function_call(x[[i]])) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # Where the object serialized in `x`, in R's XDR format, starts: after the
@@ -494,9 +535,9 @@ compile_in_place <- function(fun) {
 # again by `pkgload::load_all()`. The same happens for a package that is
 # loaded again in the same process. Bindings that are still promises to read
 # the saved code are not forced for that, which would read all the functions
-# of the package, except the promises made by the package's code (see
-# `load_code_db()`), which are forced, as when the package is instrumented when
-# it is loaded, so the functions they make are instrumented.
+# of the package, except the promises of the package's code that make
+# functions (see `load_code_db()`), which are forced, as when the package is
+# instrumented when it is loaded, so these functions are instrumented.
 #
 # The counters are restored into the scope of the package, so the counters of
 # other packages that are restored in the same process are kept (#786).
@@ -532,7 +573,11 @@ restore_counters <- function(ns, file) {
     c("tests", "branches")
   )
   entry$env <- ns
-  trace_unforced_environment(ns, scope, as.character(attr(saved, "delayed")))
+  trace_unforced_environment(
+    ns,
+    scope,
+    as.character(attr(saved, "delayed_functions"))
+  )
   invisible()
 }
 

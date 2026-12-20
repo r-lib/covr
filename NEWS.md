@@ -21,7 +21,7 @@
 * `package_coverage()` no longer forces the promises that a package's code
   makes with `delayedAssign()` when it instruments the package after installing
   it, which saved their values, e.g. a V8 context, for the processes that load
-  the package. They are forced when these load it instead (#808).
+  the package. These processes force them instead (#808).
 
 # covr 4.1.0
 
