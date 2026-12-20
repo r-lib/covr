@@ -87,7 +87,18 @@ test_that("package_coverage() leaves the promises of the package's code to the p
         "  x * 2",
         "})",
         "delayedAssign(\"doubler\", funs[[1L]])",
-        "d <- function(x) doubler(x)"
+        "d <- function(x) doubler(x)",
+        "init <- function() {",
+        "  Sys.getpid()",
+        "}",
+        "delayedAssign(\"unused\", init())",
+        "state <- new.env()",
+        "delayedAssign(\"watched\", 1)",
+        ".onLoad <- function(libname, pkgname) {",
+        "  ns <- asNamespace(pkgname)",
+        "  rm(\"watched\", envir = ns)",
+        "  makeActiveBinding(\"watched\", function() state$read <- TRUE, ns)",
+        "}"
       )
     ),
     namespace = "export(f, g, h, k, z, d)"
@@ -101,7 +112,8 @@ test_that("package_coverage() leaves the promises of the package's code to the p
       "stopifnot(TestDelayed::h() == 42)",
       "stopifnot(TestDelayed::k() == Sys.getpid())",
       "stopifnot(TestDelayed::z() == Sys.getpid())",
-      "stopifnot(TestDelayed::d(1) == 2)"
+      "stopifnot(TestDelayed::d(1) == 2)",
+      "stopifnot(is.null(TestDelayed:::state$read))"
     )
   )
 
@@ -109,6 +121,8 @@ test_that("package_coverage() leaves the promises of the package's code to the p
   expect_equal(df$value[df$first_line == 5L], 1)
   expect_equal(df$value[df$first_line == 8L], 1)
   expect_equal(df$value[df$first_line == 23L], 1)
+  # Only run by forcing `unused`
+  expect_equal(df$value[df$first_line == 28L], 0)
 })
 
 test_that("package_coverage() instruments the package if one of its promises fails", {

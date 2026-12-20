@@ -509,11 +509,8 @@ compile_in_place <- function(fun) {
 # again by `pkgload::load_all()`. The same happens for a package that is
 # loaded again in the same process. Bindings that are still promises to read
 # the saved code are not forced for that, which would read all the functions
-# of the package. The promises made by the package's code (see
-# `load_code_db()`) are forced though, as when the package is instrumented when
-# it is loaded, so the functions they make are instrumented. One that fails is
-# left unforced, so the package gets its error when it uses it, and from R 4.6
-# `trace_unforced_environment()` leaves it out rather than failing.
+# of the package. The promises made by the package's code are forced though,
+# so the functions they make are instrumented (see `force_delayed()`).
 #
 # The counters are restored into the scope of the package, so the counters of
 # other packages that are restored in the same process are kept (#786).
@@ -539,6 +536,8 @@ restore_counters <- function(ns, file) {
   if (!is.null(entry$env) && !is.null(entry$trace_dir)) {
     try(save_trace_and_clear(entry$trace_dir, scope), silent = TRUE)
   }
+  # Before the counters are cleared, so what the promises run isn't counted
+  force_delayed(ns, attr(saved, "delayed"))
   clear_counters(scope)
   entry$replacements <- list()
   add_saved_counters(saved)
@@ -549,11 +548,29 @@ restore_counters <- function(ns, file) {
     c("tests", "branches")
   )
   entry$env <- ns
-  for (name in attr(saved, "delayed")) {
-    tryCatch(get(name, envir = ns, inherits = FALSE), error = function(e) NULL)
-  }
   trace_unforced_environment(ns, scope)
   invisible()
+}
+
+# Force the promises that the code of the package `ns` made, which are named
+# `delayed` (see `load_code_db()`), as when the package is instrumented when it
+# is loaded, so `trace_unforced_environment()` instruments the functions they
+# make. Those that `.onLoad()` removed or replaced with active bindings, which
+# run code when they are read, are left alone. One that fails is left unforced,
+# so the package gets its error when it uses it, and from R 4.6
+# `trace_unforced_environment()` leaves it out rather than failing.
+force_delayed <- function(ns, delayed) {
+  for (name in delayed) {
+    if (
+      exists(name, envir = ns, inherits = FALSE) &&
+        !bindingIsActive(name, ns)
+    ) {
+      tryCatch(
+        get(name, envir = ns, inherits = FALSE),
+        error = function(e) NULL
+      )
+    }
+  }
 }
 
 # The saved code was instrumented before `.onLoad()` ran, so unless it was
