@@ -385,7 +385,7 @@ test_that("add_hooks() qualifies every function the hooks call (#817)", {
     }
     c(
       if (is.symbol(fun)) as.character(fun) else called(fun),
-      unlist(lapply(args, called))
+      unlist(lapply(args, called), use.names = FALSE)
     )
   }
   syntax <- c("{", "if", "function", "!", "$")
@@ -414,8 +414,8 @@ test_that("add_hooks() qualifies every function the hooks call (#817)", {
         trace_dir = trace_dir
       )
 
-      calls <- unlist(lapply(parse(load_script), called))
-      expect_equal(setdiff(calls, c(syntax, loader)), character())
+      calls <- unlist(lapply(parse(load_script), called), use.names = FALSE)
+      expect_equal(sort(calls[!calls %in% syntax]), sort(loader))
     }
   }
 })
