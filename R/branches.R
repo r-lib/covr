@@ -22,7 +22,8 @@
 #'   `"<default>"`, or with its position if all arms are unnamed. A `switch()`
 #'   without a default arm has another branch, `"<no match>"`, taken when no
 #'   arm matches, including a number that selects no arm. A `switch()` with
-#'   arms in `...` has no branches.
+#'   arms in `...`, or with an argument spliced with rlang's `!!!`, has no
+#'   branches.
 #'
 #' `&&`, `||` and loops have no branches, nor does compiled code.
 #'
@@ -102,10 +103,11 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
   if (n == 0L) {
     return(traced)
   }
-  # The arms in `...` are unknown, and a last arm without a body has no code
-  # to count it.
+  # A last arm without a body has no code to count it, and the arms are
+  # unknown if they are in `...` or spliced with `!!!`, which can also splice
+  # into `EXPR` (`switch(!!!args)`).
   empty <- vlapply(arms, is_missing_arg)
-  if (empty[[n]] || any(vlapply(arms, identical, as.symbol("...")))) {
+  if (empty[[n]] || is_splice(x[[2L]]) || any(vlapply(arms, is_unknown_arm))) {
     return(traced)
   }
 
@@ -163,6 +165,12 @@ covr_call <- function(name) {
 
 is_missing_arg <- function(x) {
   identical(x, quote(expr = ))
+}
+
+# Whether the arm `x` of a `switch()` stands for arms that aren't in its code:
+# `...` or a `!!!` splice.
+is_unknown_arm <- function(x) {
+  identical(x, as.symbol("...")) || is_splice(x)
 }
 
 new_branch <- function(src_ref, parent_functions, labels) {

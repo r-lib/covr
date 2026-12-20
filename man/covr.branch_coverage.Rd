@@ -28,7 +28,8 @@ share its branch, labelled \code{"a, b"}. An unnamed arm is labelled
 \code{"<default>"}, or with its position if all arms are unnamed. A \code{switch()}
 without a default arm has another branch, \code{"<no match>"}, taken when no
 arm matches, including a number that selects no arm. A \code{switch()} with
-arms in \code{...} has no branches.
+arms in \code{...}, or with an argument spliced with rlang's \verb{!!!}, has no
+branches.
 }
 
 \code{&&}, \code{||} and loops have no branches, nor does compiled code.
