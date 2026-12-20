@@ -1,9 +1,15 @@
 # covr (development version)
 
+* `package_coverage()` leaves out the compiled objects gcov can't read, e.g.
+  as a second build of their sources overwrote their `.gcno` files, with a
+  warning, rather than failing and losing the coverage of the whole package.
+  It still fails if gcov can't read any of them (#810).
+
 * `package_coverage()` now reports failing code whose output has bytes that are
   not valid in the session's encoding, showing them as e.g. `<e9>` in the
   error message. Building that message used to throw an unrelated error, which
   `allow_failures = TRUE` didn't catch (#811).
+
 * `package_coverage()` again works with packages that define their own versions
   of base functions such as `structure()`, which the hooks covr adds to the
   package's loader script called instead of the base ones (#807).

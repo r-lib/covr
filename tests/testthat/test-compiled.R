@@ -752,6 +752,60 @@ test_that("run_gcov only parses and cleans the reports gcov wrote", {
   )
 })
 
+test_that("run_gcov leaves out objects gcov can't read (#810)", {
+  pkg <- local_gcov_package()
+  src <- file.path(pkg, "src")
+  dir.create(file.path(src, "lib"))
+  writeLines("int g() { return 2; }", file.path(src, "lib", "g.c"))
+  file.create(file.path(src, "lib", "g.gcno"))
+  local_mocked_bindings(
+    gcov_unexecuted_block = function(...) "%%%%%",
+    gcov_json_supported = function(...) FALSE,
+    run_command = function(cmd, args, ...) {
+      if (!"./lib/g.gcno" %in% args) {
+        write_gcov_report()
+        return(list(status = 0L, stdout = character(), stderr = character()))
+      }
+      write_gcov_report("lib#g.c.gcov", "lib/g.c")
+      list(
+        status = 5L,
+        stdout = "Creating 'lib#g.c.gcov'",
+        stderr = "./lib/g.gcda:stamp mismatch with notes file"
+      )
+    }
+  )
+  covered_files <- function(res) {
+    unname(basename(vcapply(res, function(x) {
+      get_source_filename(x$srcref, full.names = TRUE)
+    })))
+  }
+
+  expect_snapshot(
+    res <- run_gcov(pkg, gcov_path = "gcov"),
+    transform = function(x) gsub(basename(pkg), "<pkg>", x, fixed = TRUE)
+  )
+  expect_equal(covered_files(res), "f.c")
+  expect_equal(
+    list.files(src, recursive = TRUE),
+    c("f.c", "f.gcno", "lib/g.c", "lib/g.gcno")
+  )
+
+  res <- suppressWarnings(run_gcov(pkg, clean = FALSE, gcov_path = "gcov"))
+  expect_equal(covered_files(res), "f.c")
+  expect_equal(
+    list.files(file.path(pkg, "covr"), recursive = TRUE),
+    "f.gcno/f.c.gcov"
+  )
+  unlink(file.path(pkg, "covr"), recursive = TRUE)
+
+  unlink(file.path(src, "f.gcno"))
+  expect_snapshot(run_gcov(pkg, gcov_path = "gcov"), error = TRUE)
+  expect_equal(
+    list.files(src, recursive = TRUE),
+    c("f.c", "lib/g.c", "lib/g.gcno")
+  )
+})
+
 test_that("new_gcov_reports() finds the reports that are new or were rewritten", {
   before <- c("./a.gcov" = "10 1", "./b.gcov" = "20 2", "./c.gcov" = "30 3")
   after <- c("./a.gcov" = "10 1", "./b.gcov" = "21 5", "./d.gcov" = "40 4")

@@ -116,3 +116,27 @@
       Error in `parse_gcov()`:
       ! can't parse
 
+# run_gcov leaves out objects gcov can't read (#810)
+
+    Code
+      res <- run_gcov(pkg, gcov_path = "gcov")
+    Condition
+      Warning:
+      Can't run gcov on 1 object, leaving it out.
+      x '<pkg>/src/lib/g.gcno': exit status 5.
+      i gcov output:
+      Creating 'lib#g.c.gcov'
+      ./lib/g.gcda:stamp mismatch with notes file
+
+---
+
+    Code
+      run_gcov(pkg, gcov_path = "gcov")
+    Condition
+      Error:
+      ! Can't run gcov.
+      x Exit status 5.
+      i gcov output:
+      Creating 'lib#g.c.gcov'
+      ./lib/g.gcda:stamp mismatch with notes file
+
