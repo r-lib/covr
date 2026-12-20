@@ -61,6 +61,13 @@ failure_message <- function(file, lines) {
   # bytes of lines that are still invalid.
   bad <- !validEnc(lines)
   lines[bad] <- iconv(lines[bad], "", "", sub = "byte")
+  bad <- !validEnc(lines)
+  lines[bad] <- vapply(
+    lines[bad],
+    escape_non_ascii,
+    character(1),
+    USE.NAMES = FALSE
+  )
   # characters in the last k lines, joined by newlines
   size <- rev(cumsum(rev(nchar(lines, "chars") + 1L))) - 1L
   keep <- which(size <= budget)
