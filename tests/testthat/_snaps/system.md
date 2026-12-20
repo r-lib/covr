@@ -16,6 +16,17 @@
       ! Command `'sh' '-c' 'echo oops >&2; exit 1'` failed.
       x Exit status 1.
 
+# system_output() shows braces in the command and its output as is
+
+    Code
+      system_output("sh", c("-c", "echo '{x}' >&2; exit 1", "{y}"))
+    Message
+      {x}
+    Condition
+      Error:
+      ! Command `'sh' '-c' "echo '{x}' >&2; exit 1" '{y}'` failed.
+      x Exit status 1.
+
 # system_output() errors for a command that can't be run
 
     Code
