@@ -84,18 +84,24 @@ share its branch, labelled <code>"a, b"</code>. An unnamed arm is labelled
 <code>"&lt;default&gt;"</code>, or with its position if all arms are unnamed. A <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code>
 without a default arm has another branch, <code>"&lt;no match&gt;"</code>, taken when no
 arm matches, including a number that selects no arm. A <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> with
-arms in <code>...</code>, or with an argument spliced with rlang's <code>!!!</code>, has no
-branches.</p></li>
+<code>...</code> as its selector or as an arm, or with an argument spliced with
+rlang's <code>!!!</code>, has no branches.</p></li>
 <li><p>A <code>for</code> or <code>while</code> loop has two branches, <code>"body"</code>, taken each time the
 loop runs its body, and <code>"exit"</code>, taken when the loop finishes: a <code>for</code>
 loop at the end of its sequence, and a <code>while</code> loop when its condition
 is <code>FALSE</code>. Leaving a loop with <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code>, <code><a href="https://rdrr.io/r/base/function.html" class="external-link">return()</a></code> or an error doesn't
 take <code>"exit"</code>. As most <code>for</code> loops run to the end of their sequence, the
 <code>"body"</code> branch usually tells more: it is missed by a loop whose body
-never ran. <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code> is only recognised where it is written in the loop
-itself, not e.g. in <code>eval(quote(break))</code>. An error while a <code>for</code> loop is
-left with <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code>, or a <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">next</a></code> or <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code> in the <code>finally</code> of
-<code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch()</a></code>, can make <code>"exit"</code> undercount.</p></li>
+never ran. For a <code>for</code> loop, <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code> is only recognised where it is
+written in the loop itself, or in the arguments of <code>{</code>, <code>(</code>, <code>if</code>,
+<code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code>, <code>&amp;&amp;</code>, <code>||</code>, assignments, <code><a href="https://rdrr.io/r/base/try.html" class="external-link">try()</a></code>, <code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch()</a></code>,
+<code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">withCallingHandlers()</a></code>, <code><a href="https://rdrr.io/r/base/warning.html" class="external-link">suppressWarnings()</a></code>, <code><a href="https://rdrr.io/r/base/message.html" class="external-link">suppressMessages()</a></code>,
+<code><a href="https://rdrr.io/r/base/invisible.html" class="external-link">invisible()</a></code>, <code><a href="https://rdrr.io/r/base/identity.html" class="external-link">identity()</a></code> and <code>withr::with_*()</code>, or inside <code>.()</code> in
+<code><a href="https://rdrr.io/r/base/bquote.html" class="external-link">bquote()</a></code> without <code>where</code> (also <code>..()</code> with <code>splice = TRUE</code>). A <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code>
+in an argument of any other call, e.g. in <code>eval(quote(break))</code>, isn't
+seen, so <code>"exit"</code> can overcount there. An error while a <code>for</code> loop is left with
+<code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code>, or a <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">next</a></code> or <code><a href="https://rdrr.io/r/base/Control.html" class="external-link">break</a></code> in the <code>finally</code> of <code><a href="https://rdrr.io/r/base/conditions.html" class="external-link">tryCatch()</a></code>, can
+make <code>"exit"</code> undercount.</p></li>
 </ul><p><code>&amp;&amp;</code>, <code>||</code>, <code>repeat</code> and <code>while (TRUE)</code> loops have no branches, nor does
 compiled code.</p>
 <p>If the line where a decision starts is excluded, e.g. with <code># nocov</code> (see
@@ -132,8 +138,8 @@ lower with branch coverage.</p>
 <span class="r-in"><span><span class="op">}</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="tally_coverage.html">tally_coverage</a></span><span class="op">(</span><span class="va">cov</span>, by <span class="op">=</span> <span class="st">"branch"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions line column branch label value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      1  TRUE     1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      2 FALSE     0</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpnvDHtQ/source.R191710455ecd         f    2      3      1  TRUE     1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/RtmpnvDHtQ/source.R191710455ecd         f    2      3      2 FALSE     0</span>
 <span class="r-in"><span><span class="fu"><a href="percent_coverage.html">percent_coverage</a></span><span class="op">(</span><span class="va">cov</span>, by <span class="op">=</span> <span class="st">"branch"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 50</span>
 </code></pre></div>

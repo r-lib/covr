@@ -86,5 +86,5 @@ cov <- code_coverage(
 )
 print(cov, missing = TRUE)
 #> Coverage: 33.33%
-#> /tmp/RtmpCtpzeh/source.R18f03e2d5f58: 33.33%  missed 3-6
+#> /tmp/RtmpnvDHtQ/source.R19172db18d5: 33.33%  missed 3-6
 ```

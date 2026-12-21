@@ -29,8 +29,9 @@ branches, which makes the code slower.
   [`switch()`](https://rdrr.io/r/base/switch.html) without a default arm
   has another branch, `"<no match>"`, taken when no arm matches,
   including a number that selects no arm. A
-  [`switch()`](https://rdrr.io/r/base/switch.html) with arms in `...`,
-  or with an argument spliced with rlang's `!!!`, has no branches.
+  [`switch()`](https://rdrr.io/r/base/switch.html) with `...` as its
+  selector or as an arm, or with an argument spliced with rlang's `!!!`,
+  has no branches.
 
 - A `for` or `while` loop has two branches, `"body"`, taken each time
   the loop runs its body, and `"exit"`, taken when the loop finishes: a
@@ -40,9 +41,23 @@ branches, which makes the code slower.
   [`return()`](https://rdrr.io/r/base/function.html) or an error doesn't
   take `"exit"`. As most `for` loops run to the end of their sequence,
   the `"body"` branch usually tells more: it is missed by a loop whose
-  body never ran. [`break`](https://rdrr.io/r/base/Control.html) is only
-  recognised where it is written in the loop itself, not e.g. in
-  `eval(quote(break))`. An error while a `for` loop is left with
+  body never ran. For a `for` loop,
+  [`break`](https://rdrr.io/r/base/Control.html) is only recognised
+  where it is written in the loop itself, or in the arguments of `{`,
+  `(`, `if`, [`switch()`](https://rdrr.io/r/base/switch.html), `&&`,
+  `||`, assignments, [`try()`](https://rdrr.io/r/base/try.html),
+  [`tryCatch()`](https://rdrr.io/r/base/conditions.html),
+  [`withCallingHandlers()`](https://rdrr.io/r/base/conditions.html),
+  [`suppressWarnings()`](https://rdrr.io/r/base/warning.html),
+  [`suppressMessages()`](https://rdrr.io/r/base/message.html),
+  [`invisible()`](https://rdrr.io/r/base/invisible.html),
+  [`identity()`](https://rdrr.io/r/base/identity.html) and
+  `withr::with_*()`, or inside `.()` in
+  [`bquote()`](https://rdrr.io/r/base/bquote.html) without `where` (also
+  `..()` with `splice = TRUE`). A
+  [`break`](https://rdrr.io/r/base/Control.html) in an argument of any
+  other call, e.g. in `eval(quote(break))`, isn't seen, so `"exit"` can
+  overcount there. An error while a `for` loop is left with
   [`break`](https://rdrr.io/r/base/Control.html), or a
   [`next`](https://rdrr.io/r/base/Control.html) or
   [`break`](https://rdrr.io/r/base/Control.html) in the `finally` of
@@ -93,8 +108,8 @@ withr::with_options(list(covr.branch_coverage = TRUE), {
 })
 tally_coverage(cov, by = "branch")
 #>                               filename functions line column branch label value
-#> 1 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      1  TRUE     1
-#> 2 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      2 FALSE     0
+#> 1 /tmp/RtmpnvDHtQ/source.R191710455ecd         f    2      3      1  TRUE     1
+#> 2 /tmp/RtmpnvDHtQ/source.R191710455ecd         f    2      3      2 FALSE     0
 percent_coverage(cov, by = "branch")
 #> [1] 50
 ```

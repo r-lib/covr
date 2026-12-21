@@ -87,14 +87,14 @@ f <- function(x) {
 "
 cov <- code_coverage(source, "f(TRUE)")
 annotate_coverage(cov)
-#> /tmp/RtmpCtpzeh/source.R18f02ef82b4d
+#> /tmp/RtmpnvDHtQ/source.R19177971a27d
 #>   4 |    1 |     'yes'
 #>   5 |      |   } else {
 #>   6 |  !!0 |     'no'
 #>   7 |      |   }
 #>   8 |      | }
 annotate_coverage(cov, context = Inf)
-#> /tmp/RtmpCtpzeh/source.R18f02ef82b4d
+#> /tmp/RtmpnvDHtQ/source.R19177971a27d
 #>   1 |      | 
 #>   2 |      | f <- function(x) {
 #>   3 |    1 |   if (x) {

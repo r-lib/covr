@@ -63,6 +63,29 @@
   hooks covr adds to the package’s loader script called instead of the
   base ones ([\#807](https://github.com/r-lib/covr/issues/807)).
 
+- [`file_coverage()`](https://covr.r-lib.org/dev/reference/file_coverage.md)
+  now keeps line and branch counts separate for files with the same name
+  in different directories. Coverage object names include the source
+  path rather than just the file name
+  ([\#802](https://github.com/r-lib/covr/issues/802)).
+
+- [`file_coverage()`](https://covr.r-lib.org/dev/reference/file_coverage.md)
+  and
+  [`with_coverage()`](https://covr.r-lib.org/dev/reference/with_coverage.md)
+  now keep line and branch counts separate for files with the same name
+  in different directories. Coverage object names include the source
+  path, so [`c()`](https://rdrr.io/r/base/c.html) combines counts for
+  paths like `x.R` and `./x.R` that refer to the same file
+  ([\#802](https://github.com/r-lib/covr/issues/802)).
+
+- Branch coverage now records decisions in `for` sequences, recognizes
+  qualified and unquoted [`break`](https://rdrr.io/r/base/Control.html)
+  calls, and preserves errors and warnings from `if`, `while` and
+  [`switch()`](https://rdrr.io/r/base/switch.html).
+  [`switch()`](https://rdrr.io/r/base/switch.html) counts a list
+  selector as no match but doesn’t count a selector that errors
+  ([\#802](https://github.com/r-lib/covr/issues/802)).
+
 - Experimental branch coverage (`options(covr.branch_coverage = TRUE)`)
   now also records `"body"` and `"exit"` branches for `for` and `while`
   loops. See

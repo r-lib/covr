@@ -83,12 +83,14 @@ attribute holds the name and lines of the source file.</p></li>
 code.</p></li>
 <li><p><code>tests</code>: only present with <code>options(covr.record_tests = TRUE)</code>, see
 <a href="covr.record_tests.html">covr.record_tests</a>.</p></li>
-</ul><p>The names of the elements are the base name of the file followed by the
-eight numbers of the srcref, separated by <code>:</code>. For example
-<code>foo.R:10:3:12:4:3:4:10:12</code> is an expression from line 10 column 3 to line
-12 column 4 of <code>foo.R</code> (see <code><a href="as.data.frame.coverage.html">as.data.frame.coverage()</a></code> for the meaning of
-each number). The <code>srcfile</code> of the <code>srcref</code>, or the <code>filename</code> column of
-<code><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame()</a></code>, gives the path of the file.</p>
+</ul><p>The names of the elements are the file path followed by the eight numbers
+of the srcref, separated by <code>:</code>. For example <code>R/foo.R:10:3:12:4:3:4:10:12</code>
+is an expression from line 10 column 3 to line 12 column 4 of <code>R/foo.R</code>
+(see <code><a href="as.data.frame.coverage.html">as.data.frame.coverage()</a></code> for the meaning of each number). Paths of
+installed sources are relative to the package, with a package prefix where
+needed to tell traces apart. Files sourced from disk by <code><a href="file_coverage.html">file_coverage()</a></code>
+use absolute paths so different spellings of the same path share counts.
+Use <code><a href="display_name.html">display_name()</a></code> for the file paths as shown in reports.</p>
 <p>Coverage objects from <code><a href="package_coverage.html">package_coverage()</a></code> also have the attributes
 <code>package</code> (information about the package, such as its <code>package</code> name and
 <code>path</code>), <code>root</code> (the directory file names are relative to, or <code>NULL</code>) and,
@@ -105,14 +107,14 @@ if <code>clean = FALSE</code>, <code>library</code> (the <code>install_path</cod
     <div class="sourceCode"><pre class="sourceCode r"><code><span class="r-in"><span><span class="va">cov</span> <span class="op">&lt;-</span> <span class="fu"><a href="code_coverage.html">code_coverage</a></span><span class="op">(</span><span class="st">"add &lt;- function(x, y) { x + y }"</span>, <span class="st">"add(1, 2)"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">cov</span></span></span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">Coverage: </span><span style="color: #00BB00;">100.00%</span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">/tmp/RtmpCtpzeh/source.R18f033c545f5: </span><span style="color: #00BB00;">100.00%</span></span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">/tmp/RtmpnvDHtQ/source.R191724dfe92: </span><span style="color: #00BB00;">100.00%</span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/as.data.frame.html" class="external-link">as.data.frame</a></span><span class="op">(</span><span class="va">cov</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions first_line first_byte</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpCtpzeh/source.R18f033c545f5       add          1         25</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   last_line last_byte first_column last_column first_parsed last_parsed value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1         1        29           25          29            1           1     1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                              filename functions first_line first_byte last_line</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpnvDHtQ/source.R191724dfe92       add          1         25         1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   last_byte first_column last_column first_parsed last_parsed value</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1        29           25          29            1           1     1</span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/names.html" class="external-link">names</a></span><span class="op">(</span><span class="va">cov</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "source.R18f033c545f5:1:25:1:29:25:29:1:1"</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "/tmp/RtmpnvDHtQ/source.R191724dfe92:1:25:1:29:25:29:1:1"</span>
 <span class="r-in"><span><span class="va">cov</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">$</span><span class="va">value</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1</span>
 </code></pre></div>
