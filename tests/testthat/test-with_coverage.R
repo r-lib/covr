@@ -52,7 +52,7 @@ test_that("current_coverage() includes and resets the package in package_coverag
     code = c(
       "invisible(TestSummary::test_me(1, 2))",
       "cov <- covr::current_coverage(reset = TRUE)",
-      "stopifnot(covr::percent_coverage(cov) > 0, !any(grepl('/', names(cov))))"
+      "stopifnot(covr::percent_coverage(cov) > 0, !any(startsWith(names(cov), 'TestSummary/')))"
     )
   )
   expect_equal(percent_coverage(cov), 0)

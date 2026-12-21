@@ -313,11 +313,7 @@ installed_source_path <- function(traces, package) {
     get_source_filename(x$srcref, full.names = TRUE)
   })
   own <- vlapply(traces, function(x) {
-    srcfile <- attr(x$srcref, "srcfile")
-    original <- if (is.environment(srcfile)) srcfile$original
-    lines <- if (is.environment(original)) original$lines
-    length(lines) > 0L &&
-      identical(lines[[1L]], paste0('.packageName <- "', package, '"'))
+    is_package_source(attr(x$srcref, "srcfile"), package)
   })
   in_r <- grepl("/R/", files, fixed = TRUE)
   if (any(own & in_r)) {
@@ -330,6 +326,13 @@ installed_source_path <- function(traces, package) {
   }
   dirs <- sub("^(.*)/R/.*$", "\\1", files)
   names(which.max(table(dirs)))
+}
+
+is_package_source <- function(srcfile, package) {
+  original <- if (is.environment(srcfile)) srcfile$original
+  lines <- if (is.environment(original)) original$lines
+  length(lines) > 0L &&
+    identical(lines[[1L]], paste0('.packageName <- "', package, '"'))
 }
 
 read_description <- function(path) {
@@ -482,6 +485,39 @@ absolute_path <- function(path) {
   missing <- !is.na(path) & !file.exists(path)
   path[missing] <- vcapply(path[missing], resolve_missing)
   path
+}
+
+# Resolve relative source names where they were read, not where the code runs.
+source_path <- function(filename, wd) {
+  if (is_string(wd) && !is_absolute_path(filename)) {
+    filename <- file.path(wd, filename)
+  }
+  paths <- the$source_paths
+  if (is.null(paths)) {
+    return(absolute_path(filename))
+  }
+  path <- paths[[filename]]
+  if (is.null(path)) {
+    path <- absolute_path(filename)
+    paths[[filename]] <- path
+  }
+  path
+}
+
+# A relative path sourced in another working directory also needs to be
+# disambiguated in reports and exclusions. Don't change the user's srcfile.
+counter_srcref <- function(ref) {
+  src <- attr(ref, "srcfile")
+  if (
+    isTRUE(src$isFile) &&
+      !identical(src$wd, the$source_dir) &&
+      is_string(src$filename) &&
+      !is_absolute_path(src$filename)
+  ) {
+    path <- source_path(src$filename, src$wd)
+    attr(ref, "srcfile") <- srcfilealias(path, src)
+  }
+  ref
 }
 
 # The (normalized, absolute) `path` that doesn't exist, with the symlinks of its

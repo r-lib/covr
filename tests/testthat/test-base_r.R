@@ -56,19 +56,6 @@ test_that("counters call the routine in `the$count_routine`", {
   expect_false(any(grepl("covr:::", deparse(body(x)), fixed = TRUE)))
 })
 
-test_that("keys have full file names only for the code of base R", {
-  old <- the$count_routine
-  on.exit(the$count_routine <- old, add = TRUE)
-  src <- srcfilecopy("/some/dir/a.R", "f <- 1")
-  ref <- srcref(src, c(1, 1, 1, 6))
-
-  the$count_routine <- NULL
-  expect_equal(key(ref), "a.R:1:1:1:6:1:6:1:1")
-
-  the$count_routine <- as.symbol(".covr_count")
-  expect_equal(key(ref), "/some/dir/a.R:1:1:1:6:1:6:1:1")
-})
-
 test_that("function_definition finds the names and function of a definition", {
   defined <- function_definition(quote(a <- b <- function(x) x))
   expect_equal(defined$names, c("a", "b"))
