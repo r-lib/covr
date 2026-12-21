@@ -31,6 +31,6 @@ For a single element, its count.
 ``` r
 cov <- code_coverage("add <- function(x, y) { x + y }", "add(1, 2)")
 value(cov)
-#> /tmp/RtmpnvDHtQ/source.R1917350b4e83:1:25:1:29:25:29:1:1 
+#> /tmp/RtmpyIa9T8/source.R187875b82ce7:1:25:1:29:25:29:1:1 
 #>                                                        1 
 ```

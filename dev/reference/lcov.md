@@ -63,7 +63,7 @@ tmp <- tempfile(fileext = ".info")
 lcov(cov, tmp)
 cat(readLines(tmp), sep = "\n")
 #> TN:
-#> SF:/tmp/RtmpnvDHtQ/source.R191725213ffe
+#> SF:/tmp/RtmpyIa9T8/source.R187877c1ea5c
 #> FN:2,f
 #> FN:5,g
 #> FNDA:1,f

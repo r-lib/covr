@@ -90,14 +90,14 @@ a `branches` attribute with the branches of each decision, see
 cov <- code_coverage("add <- function(x, y) { x + y }", "add(1, 2)")
 cov
 #> Coverage: 100.00%
-#> /tmp/RtmpnvDHtQ/source.R191724dfe92: 100.00%
+#> /tmp/RtmpyIa9T8/source.R187864b99c52: 100.00%
 as.data.frame(cov)
-#>                              filename functions first_line first_byte last_line
-#> 1 /tmp/RtmpnvDHtQ/source.R191724dfe92       add          1         25         1
-#>   last_byte first_column last_column first_parsed last_parsed value
-#> 1        29           25          29            1           1     1
+#>                               filename functions first_line first_byte
+#> 1 /tmp/RtmpyIa9T8/source.R187864b99c52       add          1         25
+#>   last_line last_byte first_column last_column first_parsed last_parsed value
+#> 1         1        29           25          29            1           1     1
 names(cov)
-#> [1] "/tmp/RtmpnvDHtQ/source.R191724dfe92:1:25:1:29:25:29:1:1"
+#> [1] "/tmp/RtmpyIa9T8/source.R187864b99c52:1:25:1:29:25:29:1:1"
 cov[[1]]$value
 #> [1] 1
 ```

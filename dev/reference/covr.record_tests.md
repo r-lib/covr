@@ -107,15 +107,15 @@ cov[[3]][c("srcref", "tests")]
 
 # reconstruct the code path of a test by ordering test traces by [,"i"]
 lapply(cov, `[[`, "tests")
-#> $`/tmp/RtmpnvDHtQ/source.R19176a7a5587:6:5:6:9:5:9:6:6`
-#>      test call depth i
-#> [1,]    1    1     2 4
-#> 
-#> $`/tmp/RtmpnvDHtQ/source.R19176a7a5587:4:5:4:9:5:9:4:4`
+#> $`/tmp/RtmpyIa9T8/source.R18781fecef45:4:5:4:9:5:9:4:4`
 #>      test call depth i
 #> [1,]    1    1     1 2
 #> 
-#> $`/tmp/RtmpnvDHtQ/source.R19176a7a5587:3:7:3:7:7:7:3:3`
+#> $`/tmp/RtmpyIa9T8/source.R18781fecef45:6:5:6:9:5:9:6:6`
+#>      test call depth i
+#> [1,]    1    1     2 4
+#> 
+#> $`/tmp/RtmpyIa9T8/source.R18781fecef45:3:7:3:7:7:7:3:3`
 #>      test call depth i
 #> [1,]    1    1     1 1
 #> [2,]    1    1     2 3

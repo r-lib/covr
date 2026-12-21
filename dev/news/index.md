@@ -2,6 +2,12 @@
 
 ## covr (development version)
 
+- Quoted control-flow patterns without braces, such as
+  `quote(for (i in nsInfo$imports) NULL)`, are no longer rewritten,
+  fixing coverage of pkgload’s import tests. Quoted braced bodies still
+  get coverage counters
+  ([\#800](https://github.com/r-lib/covr/issues/800)).
+
 - With `options(covr.record_tests = TRUE)`, the recorded tests no longer
   keep environments passed in calls, e.g. a Shiny session passed to a
   render function, or held in the attributes of functions. They are

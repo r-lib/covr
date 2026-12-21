@@ -26,6 +26,6 @@ has no traces.
 ``` r
 cov <- code_coverage("f <- function(x) x + 1", "f(1)")
 display_name(cov)
-#> /tmp/RtmpnvDHtQ/source.R19176c5bcb0b:1:6:1:22:6:22:1:1 
-#>                 "/tmp/RtmpnvDHtQ/source.R19176c5bcb0b" 
+#> /tmp/RtmpyIa9T8/source.R187836163756:1:6:1:22:6:22:1:1 
+#>                 "/tmp/RtmpyIa9T8/source.R187836163756" 
 ```

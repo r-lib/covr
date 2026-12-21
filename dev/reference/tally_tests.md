@@ -58,15 +58,15 @@ cov <- withr::with_options(
 tests <- tally_tests(cov)
 tests
 #>                               filename functions line
-#> 1 /tmp/RtmpnvDHtQ/source.R19177a608439         f    2
-#> 2 /tmp/RtmpnvDHtQ/source.R19177a608439         f    2
+#> 1 /tmp/RtmpyIa9T8/source.R18785f5aade8         f    2
+#> 2 /tmp/RtmpyIa9T8/source.R18785f5aade8         f    2
 #>                            test_file test_line test value
-#> 1 /tmp/RtmpnvDHtQ/test.R19175829297b         1 <NA>     1
-#> 2 /tmp/RtmpnvDHtQ/test.R19175829297b         2 <NA>     1
+#> 1 /tmp/RtmpyIa9T8/test.R187846902dfe         1 <NA>     1
+#> 2 /tmp/RtmpyIa9T8/test.R187846902dfe         2 <NA>     1
 
 # The tests that ran lines 1 to 2
 unique(tests[tests$line %in% 1:2, c("test_file", "test_line")])
 #>                            test_file test_line
-#> 1 /tmp/RtmpnvDHtQ/test.R19175829297b         1
-#> 2 /tmp/RtmpnvDHtQ/test.R19175829297b         2
+#> 1 /tmp/RtmpyIa9T8/test.R187846902dfe         1
+#> 2 /tmp/RtmpyIa9T8/test.R187846902dfe         2
 ```
