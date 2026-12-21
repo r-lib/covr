@@ -154,6 +154,79 @@ test_that("code spliced with `!!!` is unchanged by tracing (#809)", {
   expect_identical(as.list(code), list(as.name("{"), quote(a), quote(b)))
 })
 
+test_that("quoted braceless control flow stays as written (#800)", {
+  local_clean_traces()
+  patterns <- c(
+    "for (i in nsInfo$imports) NULL",
+    "for (i in nsInfo$importClasses) NULL",
+    "for (i in nsInfo$importMethods) NULL",
+    "if (x) a else b",
+    "while (x) NULL",
+    "switch(x, a = , b = 1, 2)",
+    "list(if (x) a else for (i in xs) NULL)",
+    "repeat break"
+  )
+  for (branches in c(FALSE, TRUE)) {
+    withr::local_options(covr.branch_coverage = branches)
+    for (head in c("quote", "base::quote", "base:::quote")) {
+      for (pattern in patterns) {
+        env <- local_branch_env(c(
+          "f <- function() {",
+          paste0("  ", head, "(", pattern, ")"),
+          "}"
+        ))
+        expect_identical(trace_calls(env$f)(), env$f())
+      }
+    }
+  }
+})
+
+test_that("quoted braced generated bodies retain coverage (#800)", {
+  source <- c(
+    "make <- function() {",
+    "  code <- quote({",
+    "    if (x)",
+    "      1L",
+    "    else",
+    "      2L",
+    "  })",
+    '  eval(call("function", pairlist(x = NULL), code))',
+    "}",
+    "f <- make()"
+  )
+  for (branches in c(FALSE, TRUE)) {
+    withr::local_options(covr.branch_coverage = branches)
+    cov <- code_coverage(
+      paste(source, collapse = "\n"),
+      "stopifnot(identical(f(TRUE), 1L))"
+    )
+    lines <- as.data.frame(cov)
+    expect_equal(lines$value[lines$first_line == 4L], 1)
+    expect_equal(lines$value[lines$first_line == 6L], 0)
+  }
+})
+
+test_that("a masked quote still evaluates and counts braceless code (#800)", {
+  cov <- code_coverage(
+    paste(
+      c(
+        "quote <- function(x) x",
+        "f <- function(x) {",
+        "  quote(if (x)",
+        "    1L",
+        "  else",
+        "    2L)",
+        "}"
+      ),
+      collapse = "\n"
+    ),
+    "stopifnot(identical(f(TRUE), 1L))"
+  )
+  lines <- as.data.frame(cov)
+  expect_equal(lines$value[lines$first_line == 4L], 1)
+  expect_equal(lines$value[lines$first_line == 6L], 0)
+})
+
 test_that("`!!!` evaluated as three negations is counted", {
   cov <- code_coverage(
     "f <- function(x) {\n  !!!x\n}",

@@ -61,6 +61,15 @@ trace_calls <- function(
   # components of `y` are only looked up in the parse data when a conditional
   # nested in them needs one, and then only once for all of them.
   recurse_imputed <- function(y, ref, quotation = NULL) {
+    # Keep braceless patterns captured by quote() as written (#800). Braces
+    # still supply their own srcrefs, so quoted generated bodies are traced.
+    if (
+      is.call(y) &&
+        identical(base_call_name(y[[1L]]), "quote") &&
+        !is.null(quotation_name(y[[1L]]))
+    ) {
+      ref <- NULL
+    }
     if (is.null(ref)) {
       if (is.null(quotation)) {
         return(recurse(y))
