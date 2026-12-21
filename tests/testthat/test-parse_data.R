@@ -77,6 +77,9 @@ test_that("imputing srcrefs without a srcref or without matching parse data retu
 })
 
 test_that("imputed srcrefs have the bytes of lines with tabs and multibyte characters", {
+  # Elsewhere, e.g. on Windows before R 4.2, the parser converts the text to a
+  # single-byte encoding
+  skip_if_not(l10n_info()[["UTF-8"]])
   text <- "\tif (a) \"\u00e9\" else b"
   impute_ints <- function(text) {
     p <- parse_srcrefs(text)
@@ -93,7 +96,6 @@ test_that("imputed srcrefs have the bytes of lines with tabs and multibyte chara
       c(1L, 19L, 1L, 19L, 25L, 25L)
     )
   )
-  skip_if_not(l10n_info()[["UTF-8"]])
   Encoding(text) <- "unknown"
   expect_equal(
     impute_ints(text),
