@@ -336,6 +336,58 @@ test_that("evaluated code in quote() in a template keeps coverage (#800)", {
   }
 })
 
+test_that("operands in quoted conditionals in a template keep coverage (#800)", {
+  for (template in c(
+    "bquote(quote(if (.(",
+    "bquote(quote(for (i in .(",
+    "rlang::expr(quote(if (!!("
+  )) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      template,
+      "if (x)\n    1\n  else\n    2)) a))\n}"
+    )
+    lines <- as.data.frame(code_coverage(source, "f(TRUE)"))
+    expect_equal(lines$value[lines$first_line == 3L], 1)
+    expect_equal(lines$value[lines$first_line == 5L], 0)
+    cov <- branch_coverage(source, "f(TRUE)")
+    expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+  }
+})
+
+test_that("templates imported from rlang keep their operands' coverage (#800)", {
+  skip_on_cran()
+  local_install_defaults()
+  path <- write_test_package(
+    withr::local_tempdir(),
+    "TestImportedExpr",
+    list(
+      a.R = c(
+        "f <- function(x) {",
+        "  expr(quote(!!(if (x)",
+        "    1",
+        "  else",
+        "    2)))",
+        "}"
+      )
+    ),
+    imports = "rlang",
+    namespace = c("export(f)", "importFrom(rlang, expr)")
+  )
+  cov <- withr::with_options(
+    list(covr.branch_coverage = TRUE),
+    package_coverage(
+      path,
+      type = "none",
+      code = "stopifnot(identical(f(TRUE), quote(quote(1))))"
+    )
+  )
+  lines <- as.data.frame(cov)
+  expect_equal(lines$value[lines$first_line == 3L], 1)
+  expect_equal(lines$value[lines$first_line == 5L], 0)
+  expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+})
+
 test_that("bquote unquotes below quote templates retain branches (#803)", {
   cov <- branch_coverage(
     paste0(

@@ -161,6 +161,44 @@ trace_calls <- function(
       own_ref <- parent_ref %||% (if (!is.null(impute_ref)) impute_ref())
       src_ref <- impute_srcref(x, own_ref)
     }
+    if (
+      is.null(src_ref) &&
+        suppress &&
+        !is.null(impute_ref) &&
+        is_conditional_or_loop(x)
+    ) {
+      # A quoted conditional gets no counters, but the unquoted operands of a
+      # template in it can still find their srcrefs.
+      refs <- NULL
+      child_ref <- function(i) {
+        force(i)
+        function() {
+          if (is.null(refs)) {
+            refs <<- impute_srcref(x, impute_ref()) %||% list()
+          }
+          if (i > length(refs) || is.null(refs[[i]])) {
+            return(NULL)
+          }
+          # The srcref of `(i in seq)` is narrowed to `seq`.
+          if (i == 3L && identical(x[[1L]], as.name("for"))) {
+            return(impute_for_seq_srcref(refs[[i]]))
+          }
+          refs[[i]]
+        }
+      }
+      return(as.call(Map(
+        function(z, i) {
+          trace_calls(
+            z,
+            parent_functions,
+            impute_ref = child_ref(i),
+            forcond = forcond
+          )
+        },
+        x,
+        seq_along(x)
+      )))
+    }
     # Quoted code in the sequence of a `for` loop is left as written, so it
     # gets no counters or branches of its own.
     quotation <- if (!is.null(forcond)) quotation_call(x)
@@ -350,18 +388,24 @@ rlang_templates <- c("expr", "exprs", "quo", "quos", "inject")
 # base, which isn't read: it can be active or an unforced promise, which runs
 # user code.
 bound_quotation_names <- function(fun) {
-  names <- c("quote", "bquote", rlang_templates)
-  bound <- names[vapply(
-    names,
-    function(name) {
-      name %in%
-        names(formals(fun)) ||
-        binds_name(formals(fun), name) ||
-        binds_name(body(fun), name)
-    },
-    logical(1)
-  )]
-  if (!"quote" %in% bound && encloses_binding(environment(fun), "quote")) {
+  # Only the names the function calls matter.
+  names <- intersect(
+    c("quote", "bquote", rlang_templates),
+    all.names(call("function", formals(fun), body(fun)))
+  )
+  if (length(names) == 0L) {
+    return(character())
+  }
+  bound <- union(
+    intersect(names, names(formals(fun))),
+    c(bound_names(formals(fun), names), bound_names(body(fun), names))
+  )
+  if (
+    "quote" %in%
+      names &&
+      !"quote" %in% bound &&
+      encloses_binding(environment(fun), "quote")
+  ) {
     bound <- c(bound, "quote")
   }
   bound
@@ -381,58 +425,71 @@ encloses_binding <- function(env, name) {
   FALSE
 }
 
-# Whether `x` binds `name`: as the target of an assignment, the first argument
-# of `assign()`, `delayedAssign()` or `makeActiveBinding()`, or a formal of a
-# function it defines. Argument names and strings elsewhere don't bind it.
-binds_name <- function(x, name) {
-  if (!is.call(x) && !is.pairlist(x) && !is.expression(x)) {
-    return(FALSE)
+# Which of `names` `x` binds: as the target of an assignment or a `for` loop,
+# the matched target of `assign()`, `delayedAssign()` or
+# `makeActiveBinding()`, a name of the data of `with()` or `within()`, or a
+# formal of a function it defines. Argument names and strings elsewhere don't
+# bind them. One walk of `x` for all of `names`.
+bound_names <- function(x, names) {
+  bound <- character()
+  target_name <- function(target) {
+    if (is.symbol(target)) {
+      target <- as.character(target)
+    }
+    if (is.character(target) && length(target) == 1L && target %in% names) {
+      target
+    }
   }
-  if (is.call(x)) {
-    head <- base_call_name(x[[1L]])
-    is_target <- function(target) {
-      identical(target, as.symbol(name)) || identical(target, name)
+  walk <- function(x) {
+    if (!is.call(x) && !is.pairlist(x) && !is.expression(x)) {
+      return()
     }
-    first <- if (length(x) >= 2L && !is_missing_arg(x[[2L]])) x[[2L]]
-    if (
-      !is.null(head) &&
-        ((head %in% c("<-", "=", "<<-", "for") && is_target(first)) ||
-          (head == "function" && name %in% names(first)))
-    ) {
-      return(TRUE)
-    }
-    # The binding of a name by these is their matched argument.
-    arg <- switch(
-      head %||% "",
-      assign = ,
-      delayedAssign = "x",
-      makeActiveBinding = "sym",
-      with = ,
-      within = "data"
-    )
-    if (!is.null(arg)) {
-      fun <- if (head %in% c("with", "within")) {
-        function(data, expr, ...) NULL
-      } else {
-        get(head, baseenv())
+    if (is.call(x)) {
+      head <- base_call_name(x[[1L]]) %||% ""
+      first <- if (length(x) >= 2L && !is_missing_arg(x[[2L]])) x[[2L]]
+      if (head %in% c("<-", "=", "<<-", "for")) {
+        bound <<- c(bound, target_name(first))
+      } else if (head == "function") {
+        bound <<- c(bound, intersect(names(first), names))
+      } else if (head %in% names(binding_args)) {
+        arg <- binding_args[[head]]
+        fun <- if (head %in% c("with", "within")) {
+          function(data, expr, ...) NULL
+        } else {
+          get(head, baseenv())
+        }
+        matched <- tryCatch(
+          as.list(match.call(fun, x)),
+          error = function(e) NULL
+        )
+        value <- matched[[arg]]
+        bound <<- c(
+          bound,
+          if (arg == "data") {
+            if (is.call(value)) intersect(names(value), names)
+          } else {
+            target_name(value)
+          }
+        )
       }
-      matched <- tryCatch(as.list(match.call(fun, x)), error = function(e) NULL)
-      value <- matched[[arg]]
-      if (
-        is_target(value) ||
-          (arg == "data" && is.call(value) && name %in% names(value))
-      ) {
-        return(TRUE)
+    }
+    for (i in seq_along(x)) {
+      if (!is_missing_arg(x[[i]])) {
+        walk(x[[i]])
       }
     }
   }
-  for (i in seq_along(x)) {
-    if (!is_missing_arg(x[[i]]) && binds_name(x[[i]], name)) {
-      return(TRUE)
-    }
-  }
-  FALSE
+  walk(x)
+  unique(bound)
 }
+
+binding_args <- c(
+  assign = "x",
+  delayedAssign = "x",
+  makeActiveBinding = "sym",
+  with = "data",
+  within = "data"
+)
 
 # `"bquote"` or `"rlang"` if `head` calls `bquote()` or one of rlang's
 # templates, whose unquoted operands are evaluated, else `NULL`. An unqualified
@@ -465,7 +522,8 @@ template_kind <- function(head) {
   }
   pkg <- if (kind == "bquote") "base" else "rlang"
   if (!is.null(ns)) {
-    return(if (ns == pkg) kind)
+    # Also a re-export, e.g. `dplyr::expr`.
+    return(if (ns == pkg || imports_from(ns, pkg, name)) kind)
   }
   if (name %in% the$trace_bound || !resolves_to(name, pkg)) {
     return(NULL)
@@ -487,6 +545,14 @@ resolves_to <- function(name, pkg) {
       if (isNamespace(env) && getNamespaceName(env) == pkg) {
         return(TRUE)
       }
+      # Imports and attached packages are known from their metadata.
+      env_name <- attr(env, "name") %||% ""
+      if (identical(env_name, paste0("package:", pkg))) {
+        return(TRUE)
+      }
+      if (startsWith(env_name, "imports:")) {
+        return(imports_from(sub("^imports:", "", env_name), pkg, name))
+      }
       if (
         bindingIsActive(name, env) || isTRUE(is_unforced_promise(env, name))
       ) {
@@ -501,6 +567,19 @@ resolves_to <- function(name, pkg) {
     env <- parent.env(env)
   }
   FALSE
+}
+
+# Whether the loaded namespace `ns` imports `name` from `pkg`.
+imports_from <- function(ns, pkg, name) {
+  if (!ns %in% loadedNamespaces()) {
+    return(FALSE)
+  }
+  imports <- getNamespaceImports(ns)
+  any(vapply(
+    imports[names(imports) == pkg],
+    function(x) isTRUE(x) || name %in% x,
+    logical(1)
+  ))
 }
 
 # Whether `x` is an unquote of the template being traced: `.()` or `..()` of
