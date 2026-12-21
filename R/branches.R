@@ -128,11 +128,11 @@ trace_while <- function(traced, x, src_ref, parent_functions) {
 # A call of the routine `routine` of src/count.c, from the code of a decision.
 # Unlike the counters of lines, which only lose their count if a function binds
 # `.Call`, the routines of decisions return the condition or `EXPR` they are
-# given, so a `.Call` that a function binds locally, e.g. as an argument,
-# would change which branch it takes. `dot_call()` can't see those from the
-# environment of the function, so this always calls `base::.Call`.
+# given, so a `.Call` that a function binds would change which branch it
+# takes. `dot_call()` calls `base::.Call` in a function that could (see
+# `binds_dot_call()`).
 decision_call <- function(routine, ...) {
-  as.call(list(base_call(".Call"), covr_call(routine), ...))
+  as.call(list(the$dot_call %||% as.symbol(".Call"), covr_call(routine), ...))
 }
 
 # A call of `covr_branch()` (src/count.c) for the condition `cond` of the
@@ -235,7 +235,8 @@ rewrite_breaks <- function(x, count) {
 # a condition or `EXPR`, which is its fourth element.
 is_decision_call <- function(x) {
   length(x) >= 4L &&
-    identical(x[[1L]], base_call(".Call")) &&
+    (identical(x[[1L]], as.symbol(".Call")) ||
+      identical(x[[1L]], base_call(".Call"))) &&
     (identical(x[[2L]], covr_call("covr_branch")) ||
       identical(x[[2L]], covr_call("covr_switch")))
 }
@@ -259,11 +260,9 @@ base_call_name <- function(head) {
 
 # A call counting arm `i` of the decision `key` in C, like a trace (see
 # `count_call()`), under the key `"<key>\r<i>"`. A negative `i` takes a count
-# of arm `-i` back. `new_branch()` registers the keys. A count that is lost,
-# e.g. to a local `.Call`, would leave the others of its decision inconsistent,
-# see `decision_call()`.
+# of arm `-i` back. `new_branch()` registers the keys.
 arm_count <- function(key, i) {
-  decision_call("covr_count", paste0(key, "\r", i))
+  count_call(paste0(key, "\r", i))
 }
 
 arm_keys <- function(key, n) {

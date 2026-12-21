@@ -309,10 +309,10 @@ instrument_installed_package <- function(pkg_name, lib) {
   # instrumented packages too, whose traces are saved by their own process.
   counters <- list2env(scope_counters(pkg_name), parent = emptyenv())
   counters <- portable_srcfiles(counters)
-  # Counters that record tests don't call `.Call`, and neither do those of
-  # branches (see `decision_call()`).
+  # Counters that record tests only call `.Call` when counting branches.
   attr(counters, "maskable") <- maskable &&
-    !isTRUE(getOption("covr.record_tests", FALSE))
+    (!isTRUE(getOption("covr.record_tests", FALSE)) ||
+      !is.null(counters[["branches"]]))
   attr(counters, "delayed") <- delayed
   saveRDS(counters, counters_file)
   done <- TRUE

@@ -15,7 +15,7 @@ test_that("instrumentation is unchanged without branch coverage", {
   traced <- traced_fixture_bodies()
   expect_match(
     paste(deparse(traced$f_if), collapse = "\n"),
-    paste0("if (base::.Call(", pkg, ":::covr_branch, "),
+    paste0("if (.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
   loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
@@ -23,7 +23,7 @@ test_that("instrumentation is unchanged without branch coverage", {
   expect_match(loops_code, "\\r-2\")", fixed = TRUE)
   expect_match(
     loops_code,
-    paste0("while (base::.Call(", pkg, ":::covr_branch, "),
+    paste0("while (.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
 })
@@ -51,6 +51,27 @@ test_that("a `.Call` that a function binds doesn't change the branches it takes"
     res <- tally_coverage(cov, by = "branch")
     expect_equal(res$value, c(4, 0, 2, 2, 0, 2, 0, 0, 2, 2, 0))
   }
+})
+
+test_that("compiled decisions report warnings and errors like uninstrumented code", {
+  env <- local_branch_env(c(
+    "f_switch <- function(x) switch(x, a = 1, b = 2)",
+    "f_warn <- function(x) if (sqrt(x) > 0) 1 else 2",
+    "f_index <- function(x) switch(x[[3L]], 1, 2)",
+    "f_if <- function(x) if (x) 1"
+  ))
+  calls <- function() {
+    list(
+      tryCatch(compiler::cmpfun(env$f_switch)(Inf), warning = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_warn)(-1), warning = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_index)(1:2), error = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_if)(NA), error = conditionCall)[[1L]]
+    )
+  }
+  expected <- calls()
+  withr::local_options(covr.branch_coverage = TRUE)
+  with_coverage(got <- calls(), env = env)
+  expect_identical(got, expected)
 })
 
 test_that("the branches of `if` are counted, including an implicit `else`", {
@@ -631,23 +652,30 @@ test_that("a `break` in the condition of a decision in a `for` loop leaves it", 
     "f_if <- function() for (i in 1:3) if (i == 2 && break) 1",
     "f_switch <- function() {",
     "  for (i in 1:3) switch({ if (i == 2) break; 1 }, a = 1, b = 2)",
-    "}"
+    "}",
+    "f_masked <- function(.Call) for (i in 1:3) if (i == 2 && break) 1"
   ))
+  masked <- function(...) FALSE
   withr::local_options(covr.branch_coverage = TRUE)
   cov <- with_coverage(
     got <- list(
       env$f_if(),
       env$f_switch(),
+      env$f_masked(masked),
       compiler::cmpfun(env$f_if)(),
-      compiler::cmpfun(env$f_switch)()
+      compiler::cmpfun(env$f_switch)(),
+      compiler::cmpfun(env$f_masked)(masked)
     ),
     env = env
   )
-  expect_equal(got, rep(list(NULL), 4L))
+  expect_equal(got, rep(list(NULL), 6L))
   res <- tally_coverage(cov, by = "branch")
   loops <- res[res$label %in% c("body", "exit"), ]
-  expect_equal(loops$functions, rep(c("f_if", "f_switch"), each = 2L))
-  expect_equal(loops$value, c(4, 0, 4, 0))
+  expect_equal(
+    loops$functions,
+    rep(c("f_if", "f_switch", "f_masked"), each = 2L)
+  )
+  expect_equal(loops$value, c(4, 0, 4, 0, 4, 0))
 })
 
 test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {

@@ -145,6 +145,13 @@ trace_calls <- function(
       return(x)
     }
 
+    # The counters in a function that could bind `.Call` can't call it by name
+    if (binds_dot_call(x)) {
+      old_dot_call <- the$dot_call
+      the$dot_call <- base_call(".Call")
+      on.exit(the$dot_call <- old_dot_call)
+    }
+
     fun_body <- body(x)
 
     if (
