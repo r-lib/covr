@@ -138,6 +138,25 @@ test_that("run_r keeps stdout and stderr in order", {
   )
 })
 
+test_that("run_r runs the script the same way whether it shows it or not", {
+  dir <- file.path(withr::local_tempdir(), "a b'c=$d%e")
+  dir.create(dir)
+  infile <- file.path(dir, "x.R")
+  outfile <- file.path(dir, c("quiet.Rout", "shown.Rout"))
+  # Only stdout, as the shown output is in the order it is read
+  writeLines(c("cat('a\\n')", "quit(status = 23L)"), infile)
+
+  expect_equal(run_r(infile, outfile[[1]]), 23L)
+  capture_streams(
+    expect_equal(run_r(infile, outfile[[2]], show = TRUE), 23L)
+  )
+  expect_equal(
+    readLines(outfile[[1]]),
+    c("> cat('a\\n')", "a", "> quit(status = 23L)")
+  )
+  expect_equal(readLines(outfile[[2]]), readLines(outfile[[1]]))
+})
+
 test_that("package_coverage can show the output of code while it runs", {
   out <- capture_streams(
     cov <- package_coverage(
