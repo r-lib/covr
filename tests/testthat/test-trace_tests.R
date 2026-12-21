@@ -536,6 +536,53 @@ test_that("is_current_call() matches calls whose functions were compiled or that
   expect_identical(is_current_call(call), FALSE)
 })
 
+test_that("is_current_call() compares like identical() (#805)", {
+  old <- .current_test$src_call
+  withr::defer(.current_test$src_call <- old)
+
+  r6 <- structure(new.env(), class = c("Counter", "R6"))
+  .current_test$src_call <- strip_envs(call("g", r6))
+  expect_identical(is_current_call(call("g", r6)), TRUE)
+
+  .current_test$src_call <- strip_envs(call("g", asS4(1:3)))
+  expect_identical(is_current_call(call("g", 1:3)), FALSE)
+
+  f1 <- eval(parse(text = "function(y) y", keep.source = TRUE)[[1L]])
+  f2 <- eval(parse(text = "function(y)  y", keep.source = TRUE)[[1L]])
+  .current_test$src_call <- strip_envs(as.call(list(as.name("g"), f1)))
+  expect_identical(is_current_call(as.call(list(as.name("g"), f2))), TRUE)
+})
+
+test_that("is_current_test_finished() doesn't compare the call of the same frame (#805)", {
+  local_mocked_bindings(is_current_call = function(call) stop("compared"))
+  fields <- c("src", "last_frame", "src_env", "frame")
+  old <- mget(fields, envir = .current_test, ifnotfound = list(NULL))
+  withr::defer(list2env(old, envir = .current_test))
+
+  f <- function(x) {
+    .current_test$src <- quote(f(x))
+    .current_test$last_frame <- sys.nframe()
+    .current_test$src_env <- weakref(sys.frame(sys.nframe() - 1L))
+    .current_test$frame <- weakref(environment())
+    is_current_test_finished()
+  }
+  expect_identical(f(1:10), FALSE)
+})
+
+test_that("strip_envs() strips reference class objects (#805)", {
+  Gen <- methods::setRefClass(
+    "CovrRC805",
+    fields = list(x = "numeric"),
+    where = environment()
+  )
+  obj <- Gen$new(x = 1)
+
+  stripped <- strip_envs(obj)
+  expect_identical(stripped@.xData, emptyenv())
+  expect_s4_class(stripped, "CovrRC805")
+  expect_identical(obj$x, 1)
+})
+
 test_that("covr.record_tests: objects used in tests can be garbage collected (#627)", {
   skip_if_not_installed("R6")
   fcode <- '

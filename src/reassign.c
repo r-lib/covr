@@ -180,6 +180,7 @@ SEXP covr_weakref_key(SEXP ref) { return R_WeakRefKey(ref); }
 #define R_ClosureFormals(x) FORMALS(x)
 #define R_ClosureBody(x) BODY(x)
 #define R_ClosureEnv(x) CLOENV(x)
+#define ANY_ATTRIB(x) (ATTRIB(x) != R_NilValue)
 
 // Backport from "Writing R Extensions"
 static SEXP R_mkClosure(SEXP formals, SEXP body, SEXP env) {
@@ -247,6 +248,15 @@ static Rboolean has_strippable_attrib(SEXP x) {
   }
 }
 
+// Whether `x` can hold an environment, which is checked before recursing as
+// lists can have many elements.
+static inline Rboolean may_hold_env(SEXP x) {
+  if (TYPEOF(x) == ENVSXP) return TRUE;
+  if (!has_strippable_attrib(x)) return FALSE;
+  // atomic vectors can only hold environments in their attributes
+  return !isVectorAtomic(x) || ANY_ATTRIB(x);
+}
+
 static SEXP strip_envs(SEXP x);
 
 typedef struct {
@@ -277,7 +287,7 @@ static SEXP strip_envs(SEXP x) {
   R_CheckStack();
   int type = TYPEOF(x);
   if (type == ENVSXP) return R_EmptyEnv;
-  if (!has_strippable_attrib(x)) return x;
+  if (!may_hold_env(x)) return x;
 
   PROTECT_INDEX ipx;
   SEXP out = x;
@@ -290,7 +300,7 @@ static SEXP strip_envs(SEXP x) {
     SEXP out_node = R_NilValue;
     for (SEXP node = x; node != R_NilValue; node = CDR(node), i++) {
       SEXP elt = CAR(node);
-      SEXP stripped = strip_envs(elt);
+      SEXP stripped = may_hold_env(elt) ? strip_envs(elt) : elt;
       if (stripped != elt) {
         PROTECT(stripped);
         if (out == x) {
@@ -309,6 +319,7 @@ static SEXP strip_envs(SEXP x) {
   case EXPRSXP:
     for (R_xlen_t i = 0, n = XLENGTH(x); i < n; i++) {
       SEXP elt = VECTOR_ELT(x, i);
+      if (!may_hold_env(elt)) continue;
       SEXP stripped = strip_envs(elt);
       if (stripped != elt) {
         PROTECT(stripped);
@@ -359,10 +370,13 @@ static Rboolean same_ignoring_envs(SEXP stripped, SEXP x);
 typedef struct {
   SEXP stripped;
   int n;
+  // `identical()` ignores the source references of functions
+  Rboolean skip_srcref;
 } attr_compare;
 
 static SEXP count_attr(SEXP tag, SEXP value, void *data) {
-  ((attr_compare *)data)->n++;
+  attr_compare *d = data;
+  if (!(d->skip_srcref && tag == srcref_sym)) d->n++;
   return NULL;
 }
 
@@ -372,6 +386,7 @@ static SEXP find_attr(SEXP tag, SEXP value, void *data) {
 
 static SEXP compare_attr(SEXP tag, SEXP value, void *data) {
   attr_compare *d = data;
+  if (d->skip_srcref && tag == srcref_sym) return NULL;
   d->n--;
   // the attribute itself rather than `Rf_getAttrib()`, which expands compact
   // row names
@@ -386,7 +401,7 @@ static SEXP compare_attr(SEXP tag, SEXP value, void *data) {
 }
 
 static Rboolean same_attrib(SEXP stripped, SEXP x) {
-  attr_compare d = {stripped, 0};
+  attr_compare d = {stripped, 0, TYPEOF(x) == CLOSXP};
   R_mapAttrib(stripped, count_attr, &d);
   if (R_mapAttrib(x, compare_attr, &d) != NULL) return FALSE;
   return d.n == 0;
@@ -498,10 +513,13 @@ static Rboolean same_atomic_elements(SEXP a, SEXP b) {
 static Rboolean same_ignoring_envs(SEXP stripped, SEXP x) {
   R_CheckStack();
   if (stripped == x) return TRUE;
-  if (TYPEOF(stripped) != TYPEOF(x)) return FALSE;
+  // any environment, e.g. an R6 object, is stripped to the empty environment
+  if (TYPEOF(x) == ENVSXP) return stripped == R_EmptyEnv;
+  if (TYPEOF(stripped) != TYPEOF(x) || isObject(stripped) != isObject(x) ||
+      isS4(stripped) != isS4(x)) {
+    return FALSE;
+  }
   switch (TYPEOF(x)) {
-  case ENVSXP:
-    return stripped == R_EmptyEnv;
   case CLOSXP:
     // the bodies are compared as `identical()` does, without their bytecode,
     // as a function can be compiled between two calls

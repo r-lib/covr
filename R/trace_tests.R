@@ -421,6 +421,7 @@ update_current_test <- function() {
   .current_test$src_env <- weakref(
     sys.frame(which = .current_test$last_frame - 1L)
   )
+  .current_test$frame <- weakref(sys.frame(which = .current_test$last_frame))
   .current_test$src_call <- .current_test$trace[[last]]
   # might be NULL if srcrefs aren't kept during building / sourcing
   .current_test$srcref <- getSrcref(.current_test$src_call)
@@ -580,7 +581,14 @@ strip_envs <- function(x) {
 is_current_test_finished <- function() {
   is.null(.current_test$src) ||
     .current_test$last_frame > sys.nframe() ||
-    !is_current_call(sys.call(which = .current_test$last_frame)) ||
+    # The call of a frame doesn't change while the frame exists, so it is only
+    # compared, which takes longer for calls holding large objects, if the frame
+    # isn't the one of the current test (#805).
+    !(identical(
+      weakref_key(.current_test$frame),
+      sys.frame(which = .current_test$last_frame)
+    ) ||
+      is_current_call(sys.call(which = .current_test$last_frame))) ||
     !identical(
       weakref_key(.current_test$src_env),
       sys.frame(which = .current_test$last_frame - 1L)
