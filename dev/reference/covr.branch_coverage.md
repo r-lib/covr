@@ -78,9 +78,9 @@ withr::with_options(list(covr.branch_coverage = TRUE), {
   )
 })
 tally_coverage(cov, by = "branch")
-#>                             filename functions line column branch label value
-#> 1 /tmp/Rtmp4k53Nr/source.R190ac81eee         f    2      3      1  TRUE     1
-#> 2 /tmp/Rtmp4k53Nr/source.R190ac81eee         f    2      3      2 FALSE     0
+#>                              filename functions line column branch label value
+#> 1 /tmp/Rtmp59KtQh/source.R18e49cb6a86         f    2      3      1  TRUE     1
+#> 2 /tmp/Rtmp59KtQh/source.R18e49cb6a86         f    2      3      2 FALSE     0
 percent_coverage(cov, by = "branch")
 #> [1] 50
 ```

@@ -51,12 +51,15 @@ These calls are subsequently subset for only those up until the call to
 `count` function, and will always include the last call in the call
 stack prior to a call to `count`.
 
-Functions in the recorded calls, such as the function of an R6 active
-binding or a function passed to
-[`do.call()`](https://rdrr.io/r/base/do.call.html), have their
-environment replaced with
+Environments in the arguments of the recorded calls are replaced with
 [`emptyenv()`](https://rdrr.io/r/base/environment.html), so that the
-objects they enclose aren't saved with the coverage.
+objects they hold aren't saved with the coverage. This includes
+environments passed to
+[`do.call()`](https://rdrr.io/r/base/do.call.html), such as R6 objects
+or a Shiny session, those in lists and attributes, such as the function
+a Shiny render function wraps, and the environments of functions, such
+as the function of an R6 active binding. The bodies and formals of
+functions, external pointers and source references are kept as they are.
 
 To find which tests ran each line of code, use
 [`tally_tests()`](https://covr.r-lib.org/dev/reference/tally_tests.md).
@@ -103,16 +106,16 @@ cov[[3]][c("srcref", "tests")]
 
 # reconstruct the code path of a test by ordering test traces by [,"i"]
 lapply(cov, `[[`, "tests")
-#> $`source.R190a71475a58:3:7:3:7:7:7:3:3`
+#> $`source.R18e48573d13:3:7:3:7:7:7:3:3`
 #>      test call depth i
 #> [1,]    1    1     1 1
 #> [2,]    1    1     2 3
 #> 
-#> $`source.R190a71475a58:6:5:6:9:5:9:6:6`
+#> $`source.R18e48573d13:6:5:6:9:5:9:6:6`
 #>      test call depth i
 #> [1,]    1    1     2 4
 #> 
-#> $`source.R190a71475a58:4:5:4:9:5:9:4:4`
+#> $`source.R18e48573d13:4:5:4:9:5:9:4:4`
 #>      test call depth i
 #> [1,]    1    1     1 2
 #> 

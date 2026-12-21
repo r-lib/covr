@@ -103,9 +103,9 @@ expectation; see <a href="covr.record_tests.html">covr.record_tests</a>.</p>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tests</span> <span class="op">&lt;-</span> <span class="fu">tally_tests</span><span class="op">(</span><span class="va">cov</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="va">tests</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions line            test_file</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/Rtmp4k53Nr/source.R190a29b2d6e4         f    2 ./test.R190a53ea1e83</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/Rtmp4k53Nr/source.R190a29b2d6e4         f    2 ./test.R190a53ea1e83</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                              filename functions line            test_file</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/Rtmp59KtQh/source.R18e496f7a26         f    2 ./test.R18e45823d001</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/Rtmp59KtQh/source.R18e496f7a26         f    2 ./test.R18e45823d001</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   test_line test value</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1         1 &lt;NA&gt;     1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2         2 &lt;NA&gt;     1</span>
@@ -113,8 +113,8 @@ expectation; see <a href="covr.record_tests.html">covr.record_tests</a>.</p>
 <span class="r-in"><span><span class="co"># The tests that ran lines 1 to 2</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/unique.html" class="external-link">unique</a></span><span class="op">(</span><span class="va">tests</span><span class="op">[</span><span class="va">tests</span><span class="op">$</span><span class="va">line</span> <span class="op"><a href="https://rdrr.io/r/base/match.html" class="external-link">%in%</a></span> <span class="fl">1</span><span class="op">:</span><span class="fl">2</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"test_file"</span>, <span class="st">"test_line"</span><span class="op">)</span><span class="op">]</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>              test_file test_line</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 ./test.R190a53ea1e83         1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 ./test.R190a53ea1e83         2</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 ./test.R18e45823d001         1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 ./test.R18e45823d001         2</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>
