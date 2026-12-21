@@ -90,9 +90,9 @@ only punctuation, such as closing braces, are between them. Code that was
 run, or that has no coverage data, such as the line a function is defined
 on, ends the range. Only used with <code>by = "line"</code>, and ignored otherwise.</p>
 <p>If branch coverage was measured (see <a href="covr.branch_coverage.html">covr.branch_coverage</a>), the missed
-branches of each file or function are also listed, as <code>missed branches 12 FALSE, 30 b</code>: the line of the <code>if</code> or <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> and the label of the
-branch that was not taken. Only <code>if</code> and <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> calls that were
-evaluated are listed; the others are covered by the missed lines.</p></dd>
+branches of each file or function are also listed, as <code>missed branches 12 FALSE, 30 b</code>: the line where the decision starts and the label of the
+branch that was not taken. Only decisions that were evaluated are listed;
+the others are covered by the missed lines.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>
@@ -130,7 +130,7 @@ percentage of branches taken is also shown after the overall coverage, e.g.
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/print.html" class="external-link">print</a></span><span class="op">(</span><span class="va">cov</span>, missing <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
 <span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">Coverage: </span><span style="color: #BB0000;">33.33%</span></span>
-<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">/tmp/Rtmp59KtQh/source.R18e461ec2808: </span><span style="color: #BB0000;">33.33%</span>  missed 3-6</span>
+<span class="r-msg co"><span class="r-pr">#&gt;</span> <span style="font-weight: bold;">/tmp/RtmpCtpzeh/source.R18f03e2d5f58: </span><span style="color: #BB0000;">33.33%</span>  missed 3-6</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

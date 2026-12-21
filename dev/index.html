@@ -109,7 +109,7 @@
 <span></span>
 <span><span class="co"># If run with no arguments implicitly calls `package_coverage()`</span></span>
 <span><span class="fu"><a href="reference/report.html">report</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
-<p>With <code>options(covr.branch_coverage = TRUE)</code> set before measuring coverage, covr also records which branches of each <code>if</code> and <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> were taken, and the report shows them: the number of branches taken on each line, lines with a branch that was never taken as partly covered, and the percentage of branches taken in each file. See <code><a href="reference/covr.branch_coverage.html">?covr.branch_coverage</a></code>.</p>
+<p>With <code>options(covr.branch_coverage = TRUE)</code> set before measuring coverage, covr also records which branches of each decision (such as <code>if</code>) were taken, and the report shows them: the number of branches taken on each line, lines with a branch that was never taken as partly covered, and the percentage of branches taken in each file. See <code><a href="reference/covr.branch_coverage.html">?covr.branch_coverage</a></code>.</p>
 <div class="sourceCode" id="cb5"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/base/options.html" class="external-link">options</a></span><span class="op">(</span>covr.branch_coverage <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span>
 <span><span class="fu"><a href="reference/report.html">report</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>

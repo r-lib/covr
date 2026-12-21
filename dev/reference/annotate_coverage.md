@@ -70,9 +70,8 @@ If branch coverage was measured (see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)),
 lines with a branch that was not taken are also shown by default,
 followed by `<- not taken:` and the labels of their missed branches.
-Only `if` and [`switch()`](https://rdrr.io/r/base/switch.html) calls
-that were evaluated count; the others are covered by the missed lines.
-Such a line keeps its count if it was run.
+Only decisions that were evaluated count; the others are covered by the
+missed lines. Such a line keeps its count if it was run.
 
 ## Examples
 
@@ -88,14 +87,14 @@ f <- function(x) {
 "
 cov <- code_coverage(source, "f(TRUE)")
 annotate_coverage(cov)
-#> /tmp/Rtmp59KtQh/source.R18e43d2771ae
+#> /tmp/RtmpCtpzeh/source.R18f02ef82b4d
 #>   4 |    1 |     'yes'
 #>   5 |      |   } else {
 #>   6 |  !!0 |     'no'
 #>   7 |      |   }
 #>   8 |      | }
 annotate_coverage(cov, context = Inf)
-#> /tmp/Rtmp59KtQh/source.R18e43d2771ae
+#> /tmp/RtmpCtpzeh/source.R18f02ef82b4d
 #>   1 |      | 
 #>   2 |      | f <- function(x) {
 #>   3 |    1 |   if (x) {

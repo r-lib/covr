@@ -92,9 +92,9 @@ is reported once: when several functions share a line, it is only covered if
 all its code was run, as in <code><a href="report.html">report()</a></code> and <code><a href="percent_coverage.html">percent_coverage()</a></code>.</p>
 <p>Branches are only reported if they were measured with
 <code>options(covr.branch_coverage = TRUE)</code> (see <a href="covr.branch_coverage.html">covr.branch_coverage</a>). A line
-where an <code>if</code> or <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> starts then also has <code>branchesToCover</code>, the
-number of branches of the <code>if</code> and <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> calls on the line, and
-<code>coveredBranches</code>, how many of them were taken.</p>
+where a decision starts then also has <code>branchesToCover</code>, the number of
+branches of the decisions on the line, and <code>coveredBranches</code>, how many of
+them were taken.</p>
 <p>This functionality requires the xml2 package be installed.</p>
     </div>
     <div class="section level2">

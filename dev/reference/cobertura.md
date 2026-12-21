@@ -36,11 +36,9 @@ The XML document (an `xml2` document), invisibly, after writing it to
 Branch rates are only reported if branches were measured with
 `options(covr.branch_coverage = TRUE)` (see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)),
-otherwise they are zero. Each line where an `if` or
-[`switch()`](https://rdrr.io/r/base/switch.html) starts then has
+otherwise they are zero. Each line where a decision starts then has
 `branch="true"` and a `condition-coverage` such as `"50% (1/2)"`, the
-percentage and number of the branches of the `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html) calls on the line that
+percentage and number of the branches of the decisions on the line that
 were taken. The branch rate of code without branches is one.
 
 *Note*: This functionality requires the xml2 package be installed.

@@ -77,8 +77,7 @@ With `options(covr.record_tests = TRUE)`, coverage objects also have a
 [covr.record_tests](https://covr.r-lib.org/dev/reference/covr.record_tests.md).
 
 With `options(covr.branch_coverage = TRUE)`, coverage objects also have
-a `branches` attribute with the branches of each `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html), see
+a `branches` attribute with the branches of each decision, see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md).
 
 ## Examples
@@ -87,14 +86,14 @@ a `branches` attribute with the branches of each `if` and
 cov <- code_coverage("add <- function(x, y) { x + y }", "add(1, 2)")
 cov
 #> Coverage: 100.00%
-#> /tmp/Rtmp59KtQh/source.R18e46b23a9d0: 100.00%
+#> /tmp/RtmpCtpzeh/source.R18f033c545f5: 100.00%
 as.data.frame(cov)
 #>                               filename functions first_line first_byte
-#> 1 /tmp/Rtmp59KtQh/source.R18e46b23a9d0       add          1         25
+#> 1 /tmp/RtmpCtpzeh/source.R18f033c545f5       add          1         25
 #>   last_line last_byte first_column last_column first_parsed last_parsed value
 #> 1         1        29           25          29            1           1     1
 names(cov)
-#> [1] "source.R18e46b23a9d0:1:25:1:29:25:29:1:1"
+#> [1] "source.R18f033c545f5:1:25:1:29:25:29:1:1"
 cov[[1]]$value
 #> [1] 1
 ```

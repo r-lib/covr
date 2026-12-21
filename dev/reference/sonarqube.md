@@ -47,10 +47,9 @@ a line, it is only covered if all its code was run, as in
 Branches are only reported if they were measured with
 `options(covr.branch_coverage = TRUE)` (see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)).
-A line where an `if` or [`switch()`](https://rdrr.io/r/base/switch.html)
-starts then also has `branchesToCover`, the number of branches of the
-`if` and [`switch()`](https://rdrr.io/r/base/switch.html) calls on the
-line, and `coveredBranches`, how many of them were taken.
+A line where a decision starts then also has `branchesToCover`, the
+number of branches of the decisions on the line, and `coveredBranches`,
+how many of them were taken.
 
 This functionality requires the xml2 package be installed.
 

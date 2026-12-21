@@ -66,11 +66,10 @@ report()
 ```
 
 With `options(covr.branch_coverage = TRUE)` set before measuring
-coverage, covr also records which branches of each `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html) were taken, and the
-report shows them: the number of branches taken on each line, lines with
-a branch that was never taken as partly covered, and the percentage of
-branches taken in each file. See
+coverage, covr also records which branches of each decision (such as
+`if`) were taken, and the report shows them: the number of branches
+taken on each line, lines with a branch that was never taken as partly
+covered, and the percentage of branches taken in each file. See
 [`?covr.branch_coverage`](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md).
 
 ``` r

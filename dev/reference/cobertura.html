@@ -92,10 +92,10 @@ writing it to <code>file</code>.</p>
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
     <p>Branch rates are only reported if branches were measured with
 <code>options(covr.branch_coverage = TRUE)</code> (see <a href="covr.branch_coverage.html">covr.branch_coverage</a>),
-otherwise they are zero. Each line where an <code>if</code> or <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> starts then
-has <code>branch="true"</code> and a <code>condition-coverage</code> such as <code>"50% (1/2)"</code>, the
-percentage and number of the branches of the <code>if</code> and <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> calls on
-the line that were taken. The branch rate of code without branches is one.</p>
+otherwise they are zero. Each line where a decision starts then has
+<code>branch="true"</code> and a <code>condition-coverage</code> such as <code>"50% (1/2)"</code>, the
+percentage and number of the branches of the decisions on the line that were
+taken. The branch rate of code without branches is one.</p>
 <p><em>Note</em>: This functionality requires the xml2 package be installed.</p>
     </div>
 

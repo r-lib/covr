@@ -48,11 +48,9 @@ print(
   If branch coverage was measured (see
   [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)),
   the missed branches of each file or function are also listed, as
-  `missed branches 12 FALSE, 30 b`: the line of the `if` or
-  [`switch()`](https://rdrr.io/r/base/switch.html) and the label of the
-  branch that was not taken. Only `if` and
-  [`switch()`](https://rdrr.io/r/base/switch.html) calls that were
-  evaluated are listed; the others are covered by the missed lines.
+  `missed branches 12 FALSE, 30 b`: the line where the decision starts
+  and the label of the branch that was not taken. Only decisions that
+  were evaluated are listed; the others are covered by the missed lines.
 
 - ...:
 
@@ -88,5 +86,5 @@ cov <- code_coverage(
 )
 print(cov, missing = TRUE)
 #> Coverage: 33.33%
-#> /tmp/Rtmp59KtQh/source.R18e461ec2808: 33.33%  missed 3-6
+#> /tmp/RtmpCtpzeh/source.R18f03e2d5f58: 33.33%  missed 3-6
 ```

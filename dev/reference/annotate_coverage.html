@@ -116,10 +116,9 @@ without coverage data (blank lines, comments, ...) have an empty count.
 Non-adjacent chunks are separated by <code>...</code>.</p>
 <p>If branch coverage was measured (see <a href="covr.branch_coverage.html">covr.branch_coverage</a>), lines with a
 branch that was not taken are also shown by default, followed by
-<code>&lt;- not taken:</code> and the labels of their missed branches. Only <code>if</code> and
-<code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> calls that were evaluated count; the others are covered by the
-missed lines. Such a line keeps
-its count if it was run.</p>
+<code>&lt;- not taken:</code> and the labels of their missed branches. Only decisions that
+were evaluated count; the others are covered by the missed lines. Such a
+line keeps its count if it was run.</p>
     </div>
 
     <div class="section level2">
@@ -135,14 +134,14 @@ its count if it was run.</p>
 <span class="r-in"><span><span class="st">"</span></span></span>
 <span class="r-in"><span><span class="va">cov</span> <span class="op">&lt;-</span> <span class="fu"><a href="code_coverage.html">code_coverage</a></span><span class="op">(</span><span class="va">source</span>, <span class="st">"f(TRUE)"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">annotate_coverage</span><span class="op">(</span><span class="va">cov</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> /tmp/Rtmp59KtQh/source.R18e43d2771ae</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> /tmp/RtmpCtpzeh/source.R18f02ef82b4d</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   4 |    1 |     'yes'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   5 |      |   } else {</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   6 |  !!0 |     'no'</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   7 |      |   }</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   8 |      | }</span>
 <span class="r-in"><span><span class="fu">annotate_coverage</span><span class="op">(</span><span class="va">cov</span>, context <span class="op">=</span> <span class="cn">Inf</span><span class="op">)</span></span></span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> /tmp/Rtmp59KtQh/source.R18e43d2771ae</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> /tmp/RtmpCtpzeh/source.R18f02ef82b4d</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   1 |      | </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   2 |      | f &lt;- function(x) {</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   3 |    1 |   if (x) {</span>

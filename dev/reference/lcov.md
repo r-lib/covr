@@ -42,13 +42,10 @@ function's count is the largest count of any of its expressions.
 Branches are only recorded if they were measured with
 `options(covr.branch_coverage = TRUE)` (see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)).
-Each branch gets a `BRDA` record on the line where its `if` or
-[`switch()`](https://rdrr.io/r/base/switch.html) starts, numbered from
-zero within each `if` or
-[`switch()`](https://rdrr.io/r/base/switch.html). Its count is `-` if
-the `if` or [`switch()`](https://rdrr.io/r/base/switch.html) never ran.
-`BRF` and `BRH` give the number of branches and the number of branches
-taken.
+Each branch gets a `BRDA` record on the line where its decision starts,
+numbered from zero within each decision. Its count is `-` if the
+decision never ran. `BRF` and `BRH` give the number of branches and the
+number of branches taken.
 
 Source file paths (`SF`) are written as covr reports them, for a package
 relative to the package root, and for several packages relative to the
@@ -66,7 +63,7 @@ tmp <- tempfile(fileext = ".info")
 lcov(cov, tmp)
 cat(readLines(tmp), sep = "\n")
 #> TN:
-#> SF:/tmp/Rtmp59KtQh/source.R18e46ff1c349
+#> SF:/tmp/RtmpCtpzeh/source.R18f074ed7001
 #> FN:2,f
 #> FN:5,g
 #> FNDA:1,f

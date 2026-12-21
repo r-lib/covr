@@ -87,10 +87,10 @@ function counts as covered if any of its code was run. Compiled code has
 no function names, so it is left out.</p>
 <p>With <code>by = "branch"</code> it has one row for each branch measured with
 <code>options(covr.branch_coverage = TRUE)</code> (see <a href="covr.branch_coverage.html">covr.branch_coverage</a>), and
-the columns <code>filename</code>, <code>functions</code>, <code>line</code> and <code>column</code> (where the <code>if</code>
-or <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> starts), <code>branch</code> (the index of the branch in its <code>if</code> or
-<code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code>), <code>label</code> and <code>value</code>, the number of times the branch was
-taken. It has no rows if branch coverage wasn't measured.</p>
+the columns <code>filename</code>, <code>functions</code>, <code>line</code> and <code>column</code> (where the
+decision starts), <code>branch</code> (the index of the branch in its decision),
+<code>label</code> and <code>value</code>, the number of times the branch was taken. It has no
+rows if branch coverage wasn't measured.</p>
     </div>
 
     <div class="section level2">
@@ -101,14 +101,14 @@ taken. It has no rows if branch coverage wasn't measured.</p>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu">tally_coverage</span><span class="op">(</span><span class="va">cov</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions line value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/Rtmp59KtQh/source.R18e426254eea         f    2     0</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/Rtmp59KtQh/source.R18e426254eea         g    4     0</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpCtpzeh/source.R18f02acc5c25         f    2     0</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/RtmpCtpzeh/source.R18f02acc5c25         g    4     0</span>
 <span class="r-in"><span><span class="fu">tally_coverage</span><span class="op">(</span><span class="va">cov</span>, by <span class="op">=</span> <span class="st">"expression"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions first_line first_byte</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/Rtmp59KtQh/source.R18e426254eea         f          2          7</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/Rtmp59KtQh/source.R18e426254eea         f          2         10</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3 /tmp/Rtmp59KtQh/source.R18e426254eea         f          2         21</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4 /tmp/Rtmp59KtQh/source.R18e426254eea         g          4          6</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpCtpzeh/source.R18f02acc5c25         f          2          7</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/RtmpCtpzeh/source.R18f02acc5c25         f          2         10</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3 /tmp/RtmpCtpzeh/source.R18f02acc5c25         f          2         21</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4 /tmp/RtmpCtpzeh/source.R18f02acc5c25         g          4          6</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   last_line last_byte first_column last_column first_parsed last_parsed value</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 1         2         7            7           7            2           2     1</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2         2        14           10          14            2           2     1</span>
@@ -116,8 +116,8 @@ taken. It has no rows if branch coverage wasn't measured.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 4         4        17            6          17            4           4     0</span>
 <span class="r-in"><span><span class="fu">tally_coverage</span><span class="op">(</span><span class="va">cov</span>, by <span class="op">=</span> <span class="st">"function"</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>                               filename functions first_line last_line value</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/Rtmp59KtQh/source.R18e426254eea         f          2         2     1</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/Rtmp59KtQh/source.R18e426254eea         g          4         4     0</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 /tmp/RtmpCtpzeh/source.R18f02acc5c25         f          2         2     1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 /tmp/RtmpCtpzeh/source.R18f02acc5c25         g          4         4     0</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

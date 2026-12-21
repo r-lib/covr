@@ -81,7 +81,7 @@ package. Using <code><a href="report.html">report()</a></code> requires the addi
 
 <p><code>covr</code> uses the following <code><a href="https://rdrr.io/r/base/options.html" class="external-link">options()</a></code> to configure behaviour:</p>
 <ul><li><p><code>covr.branch_coverage</code>: If <code>TRUE</code> (default <code>FALSE</code>), also record
-which branches of each <code>if</code> and <code><a href="https://rdrr.io/r/base/switch.html" class="external-link">switch()</a></code> in R code were taken. This
+which branches of each decision (e.g. <code>if</code>) in R code were taken. This
 is experimental. It must be set before the code is instrumented, e.g.
 before calling <code><a href="package_coverage.html">package_coverage()</a></code>. For more details, see
 <code><a href="covr.branch_coverage.html">?covr.branch_coverage</a></code>.</p></li>

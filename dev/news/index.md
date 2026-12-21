@@ -10,6 +10,13 @@
   hundreds of megabytes, so saving it could time out and lose its
   coverage ([\#805](https://github.com/r-lib/covr/issues/805)).
 
+- The `first_byte` and `last_byte` of the expressions in the branches of
+  an `if`, [`switch()`](https://rdrr.io/r/base/switch.html) or loop
+  without braces, e.g. `x <- if (a) b else c`, are now the bytes of
+  their line rather than their columns, which differ if the line has a
+  tab or a non-ASCII character before them
+  ([\#802](https://github.com/r-lib/covr/issues/802)).
+
 - A command that covr runs, e.g. git, now fails with a cli error like
   covr’s other errors rather than
   `running command '...' had status ...`, and
@@ -55,6 +62,16 @@
   [`structure()`](https://rdrr.io/r/base/structure.html), which the
   hooks covr adds to the package’s loader script called instead of the
   base ones ([\#807](https://github.com/r-lib/covr/issues/807)).
+
+- Experimental branch coverage (`options(covr.branch_coverage = TRUE)`)
+  now also records `"body"` and `"exit"` branches for `for` and `while`
+  loops. See
+  [`?covr.branch_coverage`](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md).
+
+- Branch coverage is now several times faster: the branches of `if`,
+  [`switch()`](https://rdrr.io/r/base/switch.html) and loops are counted
+  in C, like lines, so measuring them costs about as much as line
+  coverage.
 
 ## covr 4.1.0
 

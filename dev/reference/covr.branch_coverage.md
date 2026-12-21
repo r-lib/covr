@@ -1,18 +1,18 @@
 # Branch coverage
 
 By setting `options(covr.branch_coverage = TRUE)` before measuring
-coverage, covr also records which branches of each `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html) in R code were taken.
-Line and expression coverage are the same as without it. Branch coverage
-is experimental: what counts as a branch, and how branches are stored
-and reported, may change.
+coverage, covr also records which branches of each *decision* in R code
+were taken. The decisions are `if`,
+[`switch()`](https://rdrr.io/r/base/switch.html), `for` and `while`,
+each with two or more branches. Line and expression coverage are the
+same as without it. Branch coverage is experimental: what counts as a
+branch, and how branches are stored and reported, may change.
 
 ## Details
 
 The option is read when the code is instrumented, so it has no cost when
-it is not set. When it is set, every `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html) that runs calls a
-function of covr, which makes the code slower.
+it is not set. When it is set, every decision that runs also counts its
+branches, which makes the code slower.
 
 ## Branches
 
@@ -32,27 +32,41 @@ function of covr, which makes the code slower.
   [`switch()`](https://rdrr.io/r/base/switch.html) with arms in `...`,
   or with an argument spliced with rlang's `!!!`, has no branches.
 
-`&&`, `||` and loops have no branches, nor does compiled code.
+- A `for` or `while` loop has two branches, `"body"`, taken each time
+  the loop runs its body, and `"exit"`, taken when the loop finishes: a
+  `for` loop at the end of its sequence, and a `while` loop when its
+  condition is `FALSE`. Leaving a loop with
+  [`break`](https://rdrr.io/r/base/Control.html),
+  [`return()`](https://rdrr.io/r/base/function.html) or an error doesn't
+  take `"exit"`. As most `for` loops run to the end of their sequence,
+  the `"body"` branch usually tells more: it is missed by a loop whose
+  body never ran. [`break`](https://rdrr.io/r/base/Control.html) is only
+  recognised where it is written in the loop itself, not e.g. in
+  `eval(quote(break))`. An error while a `for` loop is left with
+  [`break`](https://rdrr.io/r/base/Control.html), or a
+  [`next`](https://rdrr.io/r/base/Control.html) or
+  [`break`](https://rdrr.io/r/base/Control.html) in the `finally` of
+  [`tryCatch()`](https://rdrr.io/r/base/conditions.html), can make
+  `"exit"` undercount.
 
-If the line where an `if` or
-[`switch()`](https://rdrr.io/r/base/switch.html) starts is excluded,
-e.g. with `# nocov` (see
-[exclusions](https://covr.r-lib.org/dev/reference/exclusions.md)), all
-its branches are excluded too.
+`&&`, `||`, `repeat` and `while (TRUE)` loops have no branches, nor does
+compiled code.
+
+If the line where a decision starts is excluded, e.g. with `# nocov`
+(see [exclusions](https://covr.r-lib.org/dev/reference/exclusions.md)),
+all its branches are excluded too.
 
 ## Results
 
 The branches are in the `branches` attribute of the coverage object, a
-list with an element for each `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html), named like the
-elements of the coverage object (see
+list with an element for each decision, named like the elements of the
+coverage object (see
 [coverage](https://covr.r-lib.org/dev/reference/coverage.md)). Each is a
-list with the `srcref` of the `if` or
-[`switch()`](https://rdrr.io/r/base/switch.html), its `functions`, the
-`labels` of its branches, and `value`, the number of times each branch
-was taken. Use `tally_coverage(by = "branch")` for a data frame with one
-row for each branch, and `percent_coverage(by = "branch")` for the
-percentage of branches taken.
+list with the `srcref` of the decision, its `functions`, the `labels` of
+its branches, and `value`, the number of times each branch was taken.
+Use `tally_coverage(by = "branch")` for a data frame with one row for
+each branch, and `percent_coverage(by = "branch")` for the percentage of
+branches taken.
 
 [`report()`](https://covr.r-lib.org/dev/reference/report.md),
 [`file_report()`](https://covr.r-lib.org/dev/reference/file_report.md),
@@ -78,9 +92,9 @@ withr::with_options(list(covr.branch_coverage = TRUE), {
   )
 })
 tally_coverage(cov, by = "branch")
-#>                              filename functions line column branch label value
-#> 1 /tmp/Rtmp59KtQh/source.R18e49cb6a86         f    2      3      1  TRUE     1
-#> 2 /tmp/Rtmp59KtQh/source.R18e49cb6a86         f    2      3      2 FALSE     0
+#>                               filename functions line column branch label value
+#> 1 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      1  TRUE     1
+#> 2 /tmp/RtmpCtpzeh/source.R18f05f61cbab         f    2      3      2 FALSE     0
 percent_coverage(cov, by = "branch")
 #> [1] 50
 ```

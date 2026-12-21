@@ -40,16 +40,14 @@ report(
 If branch coverage was measured with
 `options(covr.branch_coverage = TRUE)` (see
 [covr.branch_coverage](https://covr.r-lib.org/dev/reference/covr.branch_coverage.md)),
-the report also shows the branches of each `if` and
-[`switch()`](https://rdrr.io/r/base/switch.html). The title has the
+the report also shows the branches of each decision. The title has the
 percentage of branches taken after the line coverage, and the list of
 files has a "Branches" column with the percentage of the branches of
 each file that were taken. In the source, a line with branches has the
 number of its branches taken out of the total, e.g. `1/2`; hovering over
 it or focusing it shows the label and count of each branch. A line with
-a branch that wasn't taken is shown as partly covered, unless its `if`
-or [`switch()`](https://rdrr.io/r/base/switch.html) never ran, which
-leaves it missed.
+a branch that wasn't taken is shown as partly covered, unless its
+decision never ran, which leaves it missed.
 
 ## Colors
 
