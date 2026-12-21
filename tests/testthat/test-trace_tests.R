@@ -410,6 +410,179 @@ test_that("covr.record_tests: doesn't record environments of functions in calls"
   expect_equal(unname(lapply(fns, environment)), rep(list(emptyenv()), 3))
 })
 
+test_that("covr.record_tests: doesn't record environments in calls or in attributes of functions (#805)", {
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "Running under covr")
+
+  withr::with_options(c("covr.record_tests" = TRUE), {
+    cov <- code_coverage(
+      "f <- function(session, render) { x <- 1; x + 1 }",
+      "session <- new.env()
+      session$data <- 1:10
+      render <- function() NULL
+      attr(render, 'wrappedFunc') <- local(function() NULL, envir = session)
+      do.call(f, list(session, render))"
+    )
+  })
+
+  trace <- attr(cov, "tests")[[1L]]
+  call <- trace[[length(trace)]]
+  expect_identical(call[[2L]], emptyenv())
+  expect_identical(environment(call[[3L]]), emptyenv())
+  expect_identical(environment(attr(call[[3L]], "wrappedFunc")), emptyenv())
+  # the test is still found from its source reference
+  expect_equal(tally_tests(cov)$test_line, 5L)
+})
+
+test_that("covr.record_tests: counts calls without srcrefs holding environments once (#805)", {
+  cov <- withr::with_options(
+    c("covr.record_tests" = TRUE),
+    package_coverage(
+      test_path("TestSummary"),
+      type = "none",
+      code = "e <- new.env()
+      for (i in 1:3) do.call(TestSummary::test_me, list(structure(1, env = e), 2))"
+    )
+  )
+
+  expect_length(attr(cov, "tests"), 1L)
+  trace <- attr(cov, "tests")[[1L]]
+  expect_identical(attr(trace[[length(trace)]][[2L]], "env"), emptyenv())
+  expect_equal(trace_with_source(cov, "x + y")$tests[, "call"], c(1, 2, 3))
+})
+
+test_that("covr.record_tests: doesn't dispatch on objects in recorded calls (#805)", {
+  skip_if_not_installed("shiny")
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "Running under covr")
+
+  cov <- withr::with_options(c("covr.record_tests" = TRUE), {
+    code_coverage(
+      "f <- function(values) { x <- 1; x + 1 }",
+      "values <- shiny::reactiveValues(a = 1)
+      do.call(f, list(values))"
+    )
+  })
+
+  trace <- attr(cov, "tests")[[1L]]
+  call <- trace[[length(trace)]]
+  expect_identical(unclass(call[[2L]])$impl, emptyenv())
+  expect_equal(tally_tests(cov)$test_line, 2L)
+})
+
+test_that("covr.record_tests: strips environments from deeply nested lists (#805)", {
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "Running under covr")
+  cov <- withr::with_options(c("covr.record_tests" = TRUE), {
+    code_coverage(
+      "f <- function(tree) { x <- 1; x + 1 }",
+      "tree <- new.env()
+      for (i in 1:3000) tree <- list(tree)
+      do.call(f, list(tree))"
+    )
+  })
+
+  expect_equal(tally_tests(cov)$test_line, 3L)
+})
+
+test_that("strip_envs() keeps parts without environments and compares calls without copying (#805)", {
+  e <- new.env()
+  df <- data.frame(x = 1:3)
+  df$env <- list(e, 1, 2)
+  data <- as.list(1:10)
+  call <- as.call(list(as.name("f"), e, data, df, local(~x, e)))
+
+  stripped <- strip_envs(call)
+  expect_identical(stripped[[2L]], emptyenv())
+  expect_identical(stripped[[3L]], data)
+  expect_identical(stripped[[4L]]$env[[1L]], emptyenv())
+  expect_identical(environment(stripped[[5L]]), emptyenv())
+  expect_identical(call[[2L]], e)
+  expect_identical(df$env[[1L]], e)
+
+  old <- .current_test$src_call
+  .current_test$src_call <- stripped
+  withr::defer(.current_test$src_call <- old)
+  expect_identical(is_current_call(call), TRUE)
+  call[[3L]] <- as.list(1:11)
+  expect_identical(is_current_call(call), FALSE)
+})
+
+test_that("strip_envs() sets the slots of S4 objects as slots (#805)", {
+  Comment <- methods::setClass(
+    "CovrComment805",
+    slots = c(comment = "list"),
+    where = environment()
+  )
+  e <- new.env()
+  x <- Comment(comment = list(e))
+
+  expect_identical(strip_envs(x)@comment[[1L]], emptyenv())
+  expect_identical(x@comment[[1L]], e)
+})
+
+test_that("is_current_call() matches calls whose functions were compiled or that hold attributed vectors (#805)", {
+  old <- .current_test$src_call
+  withr::defer(.current_test$src_call <- old)
+
+  f <- function(x) x + 1
+  call <- as.call(list(
+    as.name("g"),
+    f,
+    structure(c(1, NA, NaN), env = new.env())
+  ))
+  .current_test$src_call <- strip_envs(call)
+  call[[2L]] <- compiler::cmpfun(f)
+  expect_identical(is_current_call(call), TRUE)
+
+  call[[3L]][[2L]] <- 2
+  expect_identical(is_current_call(call), FALSE)
+})
+
+test_that("is_current_call() compares like identical() (#805)", {
+  old <- .current_test$src_call
+  withr::defer(.current_test$src_call <- old)
+
+  r6 <- structure(new.env(), class = c("Counter", "R6"))
+  .current_test$src_call <- strip_envs(call("g", r6))
+  expect_identical(is_current_call(call("g", r6)), TRUE)
+
+  .current_test$src_call <- strip_envs(call("g", asS4(1:3)))
+  expect_identical(is_current_call(call("g", 1:3)), FALSE)
+
+  f1 <- eval(parse(text = "function(y) y", keep.source = TRUE)[[1L]])
+  f2 <- eval(parse(text = "function(y)  y", keep.source = TRUE)[[1L]])
+  .current_test$src_call <- strip_envs(as.call(list(as.name("g"), f1)))
+  expect_identical(is_current_call(as.call(list(as.name("g"), f2))), TRUE)
+})
+
+test_that("is_current_test_finished() doesn't compare the call of the same frame (#805)", {
+  local_mocked_bindings(is_current_call = function(call) stop("compared"))
+  fields <- c("src", "last_frame", "src_env", "frame")
+  old <- mget(fields, envir = .current_test, ifnotfound = list(NULL))
+  withr::defer(list2env(old, envir = .current_test))
+
+  f <- function(x) {
+    .current_test$src <- quote(f(x))
+    .current_test$last_frame <- sys.nframe()
+    .current_test$src_env <- weakref(sys.frame(sys.nframe() - 1L))
+    .current_test$frame <- weakref(environment())
+    is_current_test_finished()
+  }
+  expect_identical(f(1:10), FALSE)
+})
+
+test_that("strip_envs() strips reference class objects (#805)", {
+  Gen <- methods::setRefClass(
+    "CovrRC805",
+    fields = list(x = "numeric"),
+    where = environment()
+  )
+  obj <- Gen$new(x = 1)
+
+  stripped <- strip_envs(obj)
+  expect_identical(stripped@.xData, emptyenv())
+  expect_s4_class(stripped, "CovrRC805")
+  expect_identical(obj$x, 1)
+})
+
 test_that("covr.record_tests: objects used in tests can be garbage collected (#627)", {
   skip_if_not_installed("R6")
   fcode <- '

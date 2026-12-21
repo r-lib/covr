@@ -46,10 +46,13 @@
 #' [covr]'s internal `count` function, and will always include the last call in
 #' the call stack prior to a call to `count`.
 #'
-#' Functions in the recorded calls, such as the function of an R6 active
-#' binding or a function passed to [do.call()], have their environment replaced
-#' with [emptyenv()], so that the objects they enclose aren't saved with the
-#' coverage.
+#' Environments in the arguments of the recorded calls are replaced with
+#' [emptyenv()], so that the objects they hold aren't saved with the coverage.
+#' This includes environments passed to [do.call()], such as R6 objects or a
+#' Shiny session, those in lists and attributes, such as the function a Shiny
+#' render function wraps, and the environments of functions, such as the
+#' function of an R6 active binding. The bodies and formals of functions,
+#' external pointers and source references are kept as they are.
 #'
 #' To find which tests ran each line of code, use [tally_tests()].
 #'
@@ -393,7 +396,7 @@ update_current_test <- function() {
   exec_frames <- unique(c(test_frames, syscall_first_count - 1L))
 
   # build updated current test data, isolating relevant frames
-  .current_test$trace <- lapply(syscalls[exec_frames], strip_function_envs)
+  .current_test$trace <- lapply(syscalls[exec_frames], strip_envs)
   .current_test$i <- 0L
   .current_test$frames <- exec_frames
   # The test is the innermost call with a srcref that isn't in the body of the
@@ -412,12 +415,13 @@ update_current_test <- function() {
   )
   .current_test$last_frame <- exec_frames[[last]]
 
-  # The frame is only referenced weakly, and the functions in the call have no
-  # environment, so that the objects in them can be garbage collected once the
-  # test is done with them (#627).
+  # The frame is only referenced weakly, and the call holds no environments, so
+  # that the objects in them can be garbage collected once the test is done with
+  # them (#627).
   .current_test$src_env <- weakref(
     sys.frame(which = .current_test$last_frame - 1L)
   )
+  .current_test$frame <- weakref(sys.frame(which = .current_test$last_frame))
   .current_test$src_call <- .current_test$trace[[last]]
   # might be NULL if srcrefs aren't kept during building / sourcing
   .current_test$srcref <- getSrcref(.current_test$src_call)
@@ -550,35 +554,21 @@ truncate_call <- function(call_obj, limit = 1e4) {
   call_obj
 }
 
-# Calls from `sys.calls()` can contain functions rather than their names. R
+# Calls from `sys.calls()` can contain objects rather than expressions. R
 # evaluates active bindings, such as those of R6 classes, by calling the
-# binding's function directly, and `do.call()` inlines function objects passed
-# to it. Their environments, which can hold anything, such as the fields of an
-# R6 object, would be saved with the recorded test, and serializing some
-# objects (e.g. data read with arrow) crashes R (#573). They aren't needed to
-# report the test, so they are replaced with the empty environment.
+# binding's function directly, and `do.call()` inlines the objects passed to it,
+# e.g. Shiny's `drawPlot(session = <ShinySession>, func = <function>)`. The
+# environments they hold, those of functions, environments such as R6 objects,
+# and those in attributes, such as the function a Shiny render function wraps,
+# can hold anything: they would be saved with the recorded test, making it huge
+# (#805), and serializing some objects (e.g. data read with arrow) crashes R
+# (#573). They aren't needed to report the test, so they are replaced with the
+# empty environment. Source references are kept.
 #
-# This runs for every frame of each test, so only the calls that contain
-# functions are walked, which is checked in C (#627). Elements are only
-# reassigned if they change, as `[[<-` on a call has to walk its arguments, and
-# calls can be very long (see `truncate_call()`).
-strip_function_envs <- function(x) {
-  if (typeof(x) == "closure") {
-    environment(x) <- emptyenv()
-  } else if (has_closure(x)) {
-    elts <- as.list(x)
-    for (i in which(vapply(elts, has_closure, logical(1L)))) {
-      elt <- strip_function_envs(elts[[i]])
-      if (!identical(elt, elts[[i]])) {
-        x[[i]] <- elt
-      }
-    }
-  }
-  x
-}
-
-has_closure <- function(x) {
-  .Call(covr_has_closure, x)
+# This runs for every frame of each test, so it is done in C, which only copies
+# the parts that change and doesn't dispatch methods such as `[[<-` (#627).
+strip_envs <- function(x) {
+  .Call(covr_strip_envs, x)
 }
 
 # Returns TRUE if we've moved on from test reflected in .current_test
@@ -591,16 +581,25 @@ has_closure <- function(x) {
 is_current_test_finished <- function() {
   is.null(.current_test$src) ||
     .current_test$last_frame > sys.nframe() ||
-    # `src_call` has the environments of its functions removed
-    !identical(
-      .current_test$src_call,
-      sys.call(which = .current_test$last_frame),
-      ignore.environment = TRUE
+    # The call of a frame doesn't change while the frame exists, so it is only
+    # compared, which takes longer for calls holding large objects, if the frame
+    # isn't the one of the current test (#805).
+    !(identical(
+      weakref_key(.current_test$frame),
+      sys.frame(which = .current_test$last_frame)
     ) ||
+      is_current_call(sys.call(which = .current_test$last_frame))) ||
     !identical(
       weakref_key(.current_test$src_env),
       sys.frame(which = .current_test$last_frame - 1L)
     )
+}
+
+# Whether `call` is the call of the current test, `src_call`, which has its
+# environments removed. This runs for every trace hit, so it is compared in C
+# without stripping `call`, which would copy its arguments.
+is_current_call <- function(call) {
+  .Call(covr_same_ignoring_envs, .current_test$src_call, call)
 }
 
 weakref <- function(x) {

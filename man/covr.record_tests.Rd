@@ -55,10 +55,13 @@ These calls are subsequently subset for only those up until the call to
 \link{covr}'s internal \code{count} function, and will always include the last call in
 the call stack prior to a call to \code{count}.
 
-Functions in the recorded calls, such as the function of an R6 active
-binding or a function passed to \code{\link[=do.call]{do.call()}}, have their environment replaced
-with \code{\link[=emptyenv]{emptyenv()}}, so that the objects they enclose aren't saved with the
-coverage.
+Environments in the arguments of the recorded calls are replaced with
+\code{\link[=emptyenv]{emptyenv()}}, so that the objects they hold aren't saved with the coverage.
+This includes environments passed to \code{\link[=do.call]{do.call()}}, such as R6 objects or a
+Shiny session, those in lists and attributes, such as the function a Shiny
+render function wraps, and the environments of functions, such as the
+function of an R6 active binding. The bodies and formals of functions,
+external pointers and source references are kept as they are.
 
 To find which tests ran each line of code, use \code{\link[=tally_tests]{tally_tests()}}.
 }
