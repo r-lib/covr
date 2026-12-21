@@ -76,6 +76,48 @@ test_that("imputing srcrefs without a srcref or without matching parse data retu
   expect_null(parse_children(ref))
 })
 
+test_that("imputed srcrefs have the bytes of lines with tabs and multibyte characters", {
+  text <- "\tif (a) \"\u00e9\" else b"
+  impute_ints <- function(text) {
+    p <- parse_srcrefs(text)
+    res <- impute_srcref(p$exprs[[1]], p$refs[[1]])
+    lapply(res[-1], function(ref) as.integer(ref)[1:6])
+  }
+  # The columns count a tab as 8 and `\u00e9` as one column if the text is
+  # known to be UTF-8, or else as two
+  expect_equal(
+    impute_ints(text),
+    list(
+      c(1L, 6L, 1L, 6L, 13L, 13L),
+      c(1L, 9L, 1L, 12L, 16L, 18L),
+      c(1L, 19L, 1L, 19L, 25L, 25L)
+    )
+  )
+  skip_if_not(l10n_info()[["UTF-8"]])
+  Encoding(text) <- "unknown"
+  expect_equal(
+    impute_ints(text),
+    list(
+      c(1L, 6L, 1L, 6L, 13L, 13L),
+      c(1L, 9L, 1L, 12L, 16L, 19L),
+      c(1L, 19L, 1L, 19L, 26L, 26L)
+    )
+  )
+})
+
+test_that("column_byte() gives the bytes of columns, and the column if it can't", {
+  text <- "\tf(\u00e9)"
+  expect_equal(column_byte(text, 9L), 2L)
+  expect_equal(column_byte(text, 11L), 4L)
+  expect_equal(column_byte(text, 11L, last = TRUE), 5L)
+  expect_equal(column_byte(text, 12L), 6L)
+  expect_equal(column_byte(text, 12L, by_char = FALSE), 5L)
+  expect_equal(column_byte(text, 13L, by_char = FALSE), 6L)
+  expect_equal(column_byte("\t\t  y", 19L), 5L)
+  # A column inside a tab
+  expect_equal(column_byte(text, 4L), 4L)
+})
+
 test_that("impute_child_srcrefs imputes unary operators and calls without arguments", {
   p <- parse_srcrefs(c("f()", "-x"))
   expect_length(impute_child_srcrefs(p$exprs[[1]], p$refs[[1]]), 1L)

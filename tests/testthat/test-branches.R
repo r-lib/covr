@@ -15,7 +15,7 @@ test_that("instrumentation is unchanged without branch coverage", {
   traced <- traced_fixture_bodies()
   expect_match(
     paste(deparse(traced$f_if), collapse = "\n"),
-    paste0("if (.Call(", pkg, ":::covr_branch, "),
+    paste0("if (base::.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
   loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
@@ -23,9 +23,34 @@ test_that("instrumentation is unchanged without branch coverage", {
   expect_match(loops_code, "\\r-2\")", fixed = TRUE)
   expect_match(
     loops_code,
-    paste0("while (.Call(", pkg, ":::covr_branch, "),
+    paste0("while (base::.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
+})
+
+test_that("a `.Call` that a function binds doesn't change the branches it takes", {
+  env <- local_branch_env(c(
+    "f <- function(.Call) {",
+    "  for (i in 1:3) if (i == 2) break",
+    "  out <- switch('b', a = 1, b = 2)",
+    "  while (FALSE) 1",
+    "  if (out == 2) 'yes' else 'no'",
+    "}"
+  ))
+  masked <- function(...) FALSE
+  withr::local_options(covr.branch_coverage = TRUE)
+  for (record_tests in c(FALSE, TRUE)) {
+    cov <- withr::with_options(
+      list(covr.record_tests = record_tests),
+      with_coverage(
+        got <- c(env$f(masked), compiler::cmpfun(env$f)(masked)),
+        env = env
+      )
+    )
+    expect_equal(got, c("yes", "yes"))
+    res <- tally_coverage(cov, by = "branch")
+    expect_equal(res$value, c(4, 0, 2, 2, 0, 2, 0, 0, 2, 2, 0))
+  }
 })
 
 test_that("the branches of `if` are counted, including an implicit `else`", {
@@ -601,6 +626,30 @@ test_that("`for` and `while` preserve value, visibility, frame locals, and synta
   expect_equal(mq$value, c(1, 0, 1, 0))
 })
 
+test_that("a `break` in the condition of a decision in a `for` loop leaves it", {
+  env <- local_branch_env(c(
+    "f_if <- function() for (i in 1:3) if (i == 2 && break) 1",
+    "f_switch <- function() {",
+    "  for (i in 1:3) switch({ if (i == 2) break; 1 }, a = 1, b = 2)",
+    "}"
+  ))
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    got <- list(
+      env$f_if(),
+      env$f_switch(),
+      compiler::cmpfun(env$f_if)(),
+      compiler::cmpfun(env$f_switch)()
+    ),
+    env = env
+  )
+  expect_equal(got, rep(list(NULL), 4L))
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(loops$functions, rep(c("f_if", "f_switch"), each = 2L))
+  expect_equal(loops$value, c(4, 0, 4, 0))
+})
+
 test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {
   src <- c(
     "f_nested <- function() {",
@@ -932,6 +981,24 @@ test_that("loops in code with tabs and non-ASCII text have branches", {
   expect_equal(res$value, c(0, 1, 1, 0))
 })
 
+test_that("decisions on lines with tabs are kept when coverage is subset", {
+  src <- c(
+    "f <- function() {",
+    "\tfor(i in 1:2) break",
+    "\twhile(FALSE) 1",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(1, 0, 0, 1))
+  expect_equal(tally_coverage(cov[], by = "branch"), res)
+
+  # The line has 20 bytes, and `break` is the last 5
+  df <- as.data.frame(cov)
+  expect_equal(max(df$first_byte[df$first_line == 2L]), 16)
+  expect_equal(max(df$last_byte[df$first_line == 2L]), 20)
+})
+
 test_that("a file name with a carriage return keeps its line counts", {
   skip_on_os("windows") # Windows file names can't contain a carriage return
   withr::local_options(covr.branch_coverage = FALSE)
@@ -955,4 +1022,17 @@ test_that("reading coverage while a break unwinds doesn't count an exit", {
   cov <- branch_coverage(src, "f()")
   res <- tally_coverage(cov, by = "branch")
   expect_equal(res$value, c(1, 0))
+})
+
+test_that("resetting coverage while a break unwinds doesn't count an exit", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3)",
+    "    tryCatch(break, finally = covr::current_coverage(reset = TRUE))",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(0, 0))
 })

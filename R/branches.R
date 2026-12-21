@@ -104,12 +104,12 @@ trace_branches <- function(traced, x, src_ref, parent_functions) {
 }
 
 # `if (cond)` and `while (cond)` become
-# `if (.Call(covr:::covr_branch, keys, cond))`, which counts the first arm if
-# `cond` is true and the second if it is false (see `branch_call()`). For `if`
-# this also counts the implicit `else` of an `if` without one, and for `while`
-# it counts `"exit"` only when the loop finishes, so `break`, `return()` and
-# errors need no handling. A literal `while (TRUE)` loop has no `"exit"` that
-# could be taken, like `repeat`.
+# `if (base::.Call(covr:::covr_branch, keys, cond))`, which counts the first
+# arm if `cond` is true and the second if it is false (see `branch_call()`).
+# For `if` this also counts the implicit `else` of an `if` without one, and for
+# `while` it counts `"exit"` only when the loop finishes, so `break`,
+# `return()` and errors need no handling. A literal `while (TRUE)` loop has no
+# `"exit"` that could be taken, like `repeat`.
 trace_if <- function(traced, src_ref, parent_functions) {
   key <- new_branch(src_ref, parent_functions, c("TRUE", "FALSE"))
   traced[[2L]] <- branch_call(key, traced[[2L]])
@@ -125,15 +125,20 @@ trace_while <- function(traced, x, src_ref, parent_functions) {
   traced
 }
 
+# A call of the routine `routine` of src/count.c, from the code of a decision.
+# Unlike the counters of lines, which only lose their count if a function binds
+# `.Call`, the routines of decisions return the condition or `EXPR` they are
+# given, so a `.Call` that a function binds locally, e.g. as an argument,
+# would change which branch it takes. `dot_call()` can't see those from the
+# environment of the function, so this always calls `base::.Call`.
+decision_call <- function(routine, ...) {
+  as.call(list(base_call(".Call"), covr_call(routine), ...))
+}
+
 # A call of `covr_branch()` (src/count.c) for the condition `cond` of the
 # decision `key`, counting its arms under their `arm_count()` keys.
 branch_call <- function(key, cond) {
-  as.call(list(
-    the$dot_call %||% as.symbol(".Call"),
-    covr_call("covr_branch"),
-    paste0(key, "\r", 1:2),
-    cond
-  ))
+  decision_call("covr_branch", paste0(key, "\r", 1:2), cond)
 }
 
 # A `for` loop counts `"body"` (arm 1) at the start of its body and `"exit"`
@@ -198,6 +203,12 @@ rewrite_breaks <- function(x, count) {
     return(x)
   }
   head <- x[[1L]]
+  # The condition of `if` and `while` and the `EXPR` of `switch()` are the
+  # operand of covr's own call, which returns it.
+  if (is_decision_call(x)) {
+    x[4L] <- list(rewrite_breaks(x[[4L]], count))
+    return(x)
+  }
   if (identical(head, as.symbol("break")) && length(x) == 1L) {
     return(call("{", count, x))
   }
@@ -220,6 +231,15 @@ rewrite_breaks <- function(x, count) {
   x
 }
 
+# Whether `x` is a call that `branch_call()` or `trace_switch()` added around
+# a condition or `EXPR`, which is its fourth element.
+is_decision_call <- function(x) {
+  length(x) >= 4L &&
+    identical(x[[1L]], base_call(".Call")) &&
+    (identical(x[[2L]], covr_call("covr_branch")) ||
+      identical(x[[2L]], covr_call("covr_switch")))
+}
+
 # The name of the function `head` calls, if it is a symbol or `base::` one.
 base_call_name <- function(head) {
   if (is.symbol(head)) {
@@ -239,9 +259,11 @@ base_call_name <- function(head) {
 
 # A call counting arm `i` of the decision `key` in C, like a trace (see
 # `count_call()`), under the key `"<key>\r<i>"`. A negative `i` takes a count
-# of arm `-i` back. `new_branch()` registers the keys.
+# of arm `-i` back. `new_branch()` registers the keys. A count that is lost,
+# e.g. to a local `.Call`, would leave the others of its decision inconsistent,
+# see `decision_call()`.
 arm_count <- function(key, i) {
-  count_call(paste0(key, "\r", i))
+  decision_call("covr_count", paste0(key, "\r", i))
 }
 
 arm_keys <- function(key, n) {
@@ -346,13 +368,7 @@ trace_switch <- function(traced, x, src_ref, parent_functions) {
     # The added default only catches a numeric `EXPR` of `n + 1`, so
     # `covr_switch()` (src/count.c) counts the other numbers that select no
     # arm.
-    traced[[2L]] <- as.call(list(
-      the$dot_call %||% as.symbol(".Call"),
-      covr_call("covr_switch"),
-      miss,
-      traced[[2L]],
-      n
-    ))
+    traced[[2L]] <- decision_call("covr_switch", miss, traced[[2L]], n)
     traced <- as.call(c(
       as.list(traced),
       list(as.call(list(covr_call("count_invisible"), miss)))
@@ -448,7 +464,11 @@ switch_misses <- function(expr, n) {
   is.null(selected)
 }
 
-zero_branches <- function(scope = NULL) {
+# Set the counts of the decisions of `scope`, or of all of them, to zero. Values
+# below zero are the corrections that `break`s of loops that haven't counted
+# their `"exit"` yet have taken back (see `trace_for()`), which `keep_pending`
+# keeps, so a reset while a `break` is leaving a loop doesn't count an exit.
+zero_branches <- function(scope = NULL, keep_pending = FALSE) {
   branches <- .counters$branches
   if (is.null(branches)) {
     return()
@@ -458,7 +478,8 @@ zero_branches <- function(scope = NULL) {
     keys <- keys[in_scope(keys, scope)]
   }
   for (key in keys) {
-    branches[[key]]$value[] <- 0
+    value <- branches[[key]]$value
+    branches[[key]]$value[] <- if (keep_pending) pmin(value, 0) else 0
   }
 }
 

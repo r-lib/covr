@@ -179,18 +179,35 @@ parse_children <- function(parent_ref) {
   line_offset <- if (pd_is_parsed) shift else 0
   parsed_offset <- if (pd_is_parsed) 0 else shift
 
+  srcfile <- attr(parent_ref, "srcfile")
+  # The byte of the character in the column `col` of the line `pd_line` of the
+  # parse data. The parse data only has columns, but the second and fourth
+  # elements of a srcref are bytes, which differ for lines with tabs and
+  # multibyte characters.
+  byte_at <- function(pd_line, col, last = FALSE) {
+    text <- tryCatch(
+      getSrcLines(srcfile, pd_line + parsed_offset, pd_line + parsed_offset),
+      error = function(e) character()
+    )
+    if (length(text) != 1L || is_printable_ascii(text)) {
+      return(col)
+    }
+    tokens <- pd[pd$line1 == pd_line & pd$line2 == pd_line, ]
+    column_byte(text, col, last, char_columns(tokens))
+  }
+
   make_srcref <- function(from, to = from) {
     if (length(from) == 0) {
       return(NULL)
     }
 
     srcref(
-      attr(parent_ref, "srcfile"),
+      srcfile,
       c(
         pd_child$line1[from] - line_offset,
-        pd_child$col1[from],
+        byte_at(pd_child$line1[from], pd_child$col1[from]),
         pd_child$line2[to] - line_offset,
-        pd_child$col2[to],
+        byte_at(pd_child$line2[to], pd_child$col2[to], last = TRUE),
         pd_child$col1[from],
         pd_child$col2[to],
         pd_child$line1[from] + parsed_offset,
@@ -200,6 +217,66 @@ parse_children <- function(parent_ref) {
   }
 
   list(pd = pd, pd_child = pd_child, make_srcref = make_srcref)
+}
+
+# Whether `text` has only printable ASCII characters, which take a byte and a
+# column each.
+is_printable_ascii <- function(text) {
+  grepl("^[ -~]*$", text, useBytes = TRUE)
+}
+
+# Whether the columns of the parse data `tokens` of a line count a multibyte
+# character as one column, which the parser does if it knows the text to be
+# UTF-8, rather than as a column for each of its bytes. The width of a token
+# with such a character tells which.
+char_columns <- function(tokens) {
+  text <- tokens$text
+  n_chars <- nchar(text, "chars", allowNA = TRUE)
+  multibyte <- which(
+    !is.na(text) &
+      n_chars != nchar(text, "bytes") &
+      !grepl("\t", text, fixed = TRUE)
+  )
+  if (length(multibyte) == 0L) {
+    return(FALSE)
+  }
+  i <- multibyte[[1L]]
+  tokens$col2[[i]] - tokens$col1[[i]] + 1L == n_chars[[i]]
+}
+
+# The first byte (or the last byte if `last` is `TRUE`) of the character in the
+# column `col` of the line `text`. The parser counts a tab as up to the next
+# multiple of 8 columns, and a multibyte character as one column if `by_char`
+# is `TRUE`. `col` is returned if the line has no character in the column.
+column_byte <- function(text, col, last = FALSE, by_char = TRUE) {
+  chars <- tryCatch(
+    strsplit(text, "", useBytes = !by_char)[[1L]],
+    error = function(e) NULL
+  )
+  cols <- seq_along(chars)
+  tab <- chars == "\t"
+  if (any(tab)) {
+    width <- 0L
+    for (i in seq_along(chars)) {
+      width <- width + 1L
+      if (tab[[i]]) {
+        width <- (width + 7L) %/% 8L * 8L
+      }
+      cols[[i]] <- width
+    }
+  }
+  i <- match(col, cols)
+  if (is.na(i)) {
+    return(col)
+  }
+  bytes <- cumsum(nchar(chars, "bytes"))
+  if (last) {
+    bytes[[i]]
+  } else if (i == 1L) {
+    1L
+  } else {
+    bytes[[i - 1L]] + 1L
+  }
 }
 
 impute_conditional <- function(x, pd, pd_child, make_srcref) {

@@ -309,10 +309,10 @@ instrument_installed_package <- function(pkg_name, lib) {
   # instrumented packages too, whose traces are saved by their own process.
   counters <- list2env(scope_counters(pkg_name), parent = emptyenv())
   counters <- portable_srcfiles(counters)
-  # Counters that record tests only call `.Call` when counting branches.
+  # Counters that record tests don't call `.Call`, and neither do those of
+  # branches (see `decision_call()`).
   attr(counters, "maskable") <- maskable &&
-    (!isTRUE(getOption("covr.record_tests", FALSE)) ||
-      !is.null(counters[["branches"]]))
+    !isTRUE(getOption("covr.record_tests", FALSE))
   attr(counters, "delayed") <- delayed
   saveRDS(counters, counters_file)
   done <- TRUE
@@ -632,24 +632,20 @@ add_saved_counters <- function(saved) {
     ls(.counters, all.names = TRUE)
   )]
   list2env(counters, .counters)
-  if (
-    is.environment(saved_branches) &&
-      !identical(saved_branches, .counters$branches)
-  ) {
+  if (is.environment(saved_branches)) {
     branches <- .counters$branches
-    for (key in setdiff(
-      ls(saved_branches, all.names = TRUE),
-      ls(branches, all.names = TRUE)
-    )) {
-      branches[[key]] <- saved_branches[[key]]
+    if (!identical(saved_branches, branches)) {
+      for (key in setdiff(
+        ls(saved_branches, all.names = TRUE),
+        ls(branches, all.names = TRUE)
+      )) {
+        branches[[key]] <- saved_branches[[key]]
+      }
     }
-  }
-  # The arms of decisions counted in C (see `arm_count()`)
-  branches <- .counters$branches
-  if (is.environment(branches)) {
-    keys <- ls(branches, all.names = TRUE)
+    # The arms of the decisions counted in C (see `arm_count()`)
+    keys <- ls(saved_branches, all.names = TRUE)
     register_count(unlist(lapply(keys, function(key) {
-      arm_keys(key, length(branches[[key]]$value))
+      arm_keys(key, length(saved_branches[[key]]$value))
     })))
   }
   register_count(names(counters)[

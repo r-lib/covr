@@ -216,7 +216,7 @@ current_coverage <- function(reset = FALSE) {
   sync_counts()
   coverage <- as_coverage(.counters)
   if (isTRUE(reset)) {
-    zero_counters()
+    zero_counters(keep_pending = TRUE)
   }
   coverage
 }

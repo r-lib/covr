@@ -228,7 +228,7 @@ count_call <- function(key) {
 # keeps its count for the life of the process, also after `clear_counters()`,
 # so instrumented functions always count into their own trace.
 register_count <- function(key) {
-  invisible(.Call(covr_counter_add, key))
+  invisible(.Call(covr_counter_add, as.character(key)))
 }
 
 # Add the counts held in C to the values of the traces and reset them. Call
@@ -390,8 +390,9 @@ clear_counters <- function(scope = NULL) {
 }
 
 # Set the counts of the traces of one scope, or of all scopes, to zero,
-# keeping the traces themselves.
-zero_counters <- function(scope = NULL) {
+# keeping the traces themselves. `keep_pending` keeps the corrections that
+# `break`s have taken back from branches (see `zero_branches()`).
+zero_counters <- function(scope = NULL, keep_pending = FALSE) {
   keys <- ls(.counters, all.names = TRUE)
   if (is.null(scope)) {
     .Call(covr_counter_reset, FALSE)
@@ -404,7 +405,7 @@ zero_counters <- function(scope = NULL) {
   for (key in keys) {
     .counters[[key]]$value <- 0
   }
-  zero_branches(scope)
+  zero_branches(scope, keep_pending)
 }
 
 # Whether each of `keys` is the key of a trace in `scope`. Keys of other scopes

@@ -6,6 +6,10 @@
   empty environment, as the environments of functions already were. These
   could make the trace of each Shiny app process hundreds of megabytes, so
   saving it could time out and lose its coverage (#805).
+* The `first_byte` and `last_byte` of the expressions in the branches of an
+  `if`, `switch()` or loop without braces, e.g. `x <- if (a) b else c`, are now
+  the bytes of their line rather than their columns, which differ if the line
+  has a tab or a non-ASCII character before them (#802).
 
 * A command that covr runs, e.g. git, now fails with a cli error like covr's
   other errors rather than `running command '...' had status ...`, and

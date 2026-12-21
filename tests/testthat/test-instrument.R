@@ -173,6 +173,46 @@ test_that("branch coverage of the saved code survives loading the package again"
   expect_gt(length(attr(cov, "branches")), 1L)
 })
 
+test_that("a package without saved branches can be loaded again next to another with them", {
+  skip_on_cran()
+  local_install_defaults()
+  root <- withr::local_tempdir()
+  first <- write_test_package(
+    root,
+    "TestFirst",
+    list(
+      a.R = c(
+        "g <- function() 0",
+        "delayedAssign(\"f\", function(x) if (x) 1 else 2)"
+      )
+    ),
+    namespace = "exportPattern(\".\")"
+  )
+  second <- write_test_package(
+    root,
+    "TestSecond",
+    list(a.R = "h <- function() 42"),
+    namespace = "exportPattern(\".\")"
+  )
+
+  cov <- withr::with_options(
+    list(covr.branch_coverage = TRUE),
+    package_coverage(
+      c(first, second),
+      type = "none",
+      code = c(
+        "TestFirst::f(TRUE)",
+        "TestSecond::h()",
+        "unloadNamespace('TestFirst')",
+        "TestFirst::f(FALSE)"
+      ),
+      quiet = TRUE
+    )
+  )
+
+  expect_equal(tally_coverage(cov, by = "branch")$value, c(1, 1))
+})
+
 test_that("instrument_package() returns the file with the counters", {
   skip_on_cran()
   local_install_defaults()
