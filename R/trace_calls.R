@@ -19,26 +19,12 @@ trace_calls <- function(
 ) {
   record_tests <- isTRUE(getOption("covr.record_tests", FALSE))
   count <- function(key, val) {
-    count_call <- if (record_tests) {
+    counter <- if (record_tests) {
       as.call(list(covr_call("count_and_record"), key))
     } else {
-      # The `.Call` symbol rather than the `.Call` primitive itself: code that
-      # walks the calls of a function and treats each function it finds as
-      # having a body and an environment, as callr does to remove the source
-      # references of a function it sends to another process, fails on a
-      # primitive. `base::.Call` is slower to look up in every count, so it is
-      # only used where a `.Call` function would mask the primitive (see
-      # `dot_call()`). Keys are strings, so traced functions can be saved,
-      # e.g. in the lazy-load database of an instrumented package. In a
-      # process where the key isn't registered, e.g. one that a traced
-      # function was sent to, the call runs but doesn't count.
-      as.call(list(
-        the$count_call %||% the$dot_call %||% as.symbol(".Call"),
-        count_routine(),
-        key
-      ))
+      count_call(key)
     }
-    call("if", TRUE, call("{", count_call, val))
+    call("if", TRUE, call("{", counter, val))
   }
 
   if (is.null(parent_functions)) {
@@ -159,6 +145,13 @@ trace_calls <- function(
       return(x)
     }
 
+    # The counters in a function that could bind `.Call` can't call it by name
+    if (binds_dot_call(x)) {
+      old_dot_call <- the$dot_call
+      the$dot_call <- base_call(".Call")
+      on.exit(the$dot_call <- old_dot_call)
+    }
+
     fun_body <- body(x)
 
     if (
@@ -219,11 +212,30 @@ count_routine <- function() {
   the$count_routine %||% covr_call("covr_count")
 }
 
+# A call counting `key` with `covr_count()`.
+#
+# The `.Call` symbol rather than the `.Call` primitive itself: code that walks
+# the calls of a function and treats each function it finds as having a body
+# and an environment, as callr does to remove the source references of a
+# function it sends to another process, fails on a primitive. `base::.Call` is
+# slower to look up in every count, so it is only used where a `.Call`
+# function would mask the primitive (see `dot_call()`). Keys are strings, so
+# traced functions can be saved, e.g. in the lazy-load database of an
+# instrumented package. In a process where the key isn't registered, e.g. one
+# that a traced function was sent to, the call runs but doesn't count.
+count_call <- function(key) {
+  as.call(list(
+    the$count_call %||% the$dot_call %||% as.symbol(".Call"),
+    count_routine(),
+    key
+  ))
+}
+
 # Make `covr_count()` count the evaluations of `key` (see src/count.c). A key
 # keeps its count for the life of the process, also after `clear_counters()`,
 # so instrumented functions always count into their own trace.
 register_count <- function(key) {
-  invisible(.Call(covr_counter_add, key))
+  invisible(.Call(covr_counter_add, as.character(key)))
 }
 
 # Add the counts held in C to the values of the traces and reset them. Call
@@ -232,6 +244,13 @@ sync_counts <- function() {
   # Not those of base R, which saves its own (see `instrument_base_r()`)
   counts <- .Call(covr_counter_take, FALSE)
   keys <- names(counts)
+  # The arms of decisions counted in C (see `arm_count()`)
+  arm <- is_arm_key(keys)
+  if (any(arm)) {
+    add_arm_counts(counts[arm])
+    counts <- counts[!arm]
+    keys <- keys[!arm]
+  }
   # By position, as looking up each count by name takes quadratic time
   for (i in seq_along(counts)) {
     key <- keys[[i]]
@@ -378,8 +397,9 @@ clear_counters <- function(scope = NULL) {
 }
 
 # Set the counts of the traces of one scope, or of all scopes, to zero,
-# keeping the traces themselves.
-zero_counters <- function(scope = NULL) {
+# keeping the traces themselves. `keep_pending` keeps the corrections that
+# `break`s have taken back from branches (see `zero_branches()`).
+zero_counters <- function(scope = NULL, keep_pending = FALSE) {
   keys <- ls(.counters, all.names = TRUE)
   if (is.null(scope)) {
     .Call(covr_counter_reset, FALSE)
@@ -392,7 +412,7 @@ zero_counters <- function(scope = NULL) {
   for (key in keys) {
     .counters[[key]]$value <- 0
   }
-  zero_branches(scope)
+  zero_branches(scope, keep_pending)
 }
 
 # Whether each of `keys` is the key of a trace in `scope`. Keys of other scopes

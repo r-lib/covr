@@ -12,11 +12,66 @@ test_that("instrumentation is unchanged without branch coverage", {
   expect_identical(traced_fixture_bodies(), expected)
 
   withr::local_options(covr.branch_coverage = TRUE)
+  traced <- traced_fixture_bodies()
   expect_match(
-    paste(deparse(traced_fixture_bodies()$f_if), collapse = "\n"),
-    paste0(pkg, ":::branch("),
+    paste(deparse(traced$f_if), collapse = "\n"),
+    paste0("if (.Call(", pkg, ":::covr_branch, "),
     fixed = TRUE
   )
+  loops_code <- paste(deparse(traced$f_loops), collapse = "\n")
+  expect_match(loops_code, paste0(pkg, ":::count_invisible("), fixed = TRUE)
+  expect_match(loops_code, "\\r-2\")", fixed = TRUE)
+  expect_match(
+    loops_code,
+    paste0("while (.Call(", pkg, ":::covr_branch, "),
+    fixed = TRUE
+  )
+})
+
+test_that("a `.Call` that a function binds doesn't change the branches it takes", {
+  env <- local_branch_env(c(
+    "f <- function(.Call) {",
+    "  for (i in 1:3) if (i == 2) break",
+    "  out <- switch('b', a = 1, b = 2)",
+    "  while (FALSE) 1",
+    "  if (out == 2) 'yes' else 'no'",
+    "}"
+  ))
+  masked <- function(...) FALSE
+  withr::local_options(covr.branch_coverage = TRUE)
+  for (record_tests in c(FALSE, TRUE)) {
+    cov <- withr::with_options(
+      list(covr.record_tests = record_tests),
+      with_coverage(
+        got <- c(env$f(masked), compiler::cmpfun(env$f)(masked)),
+        env = env
+      )
+    )
+    expect_equal(got, c("yes", "yes"))
+    res <- tally_coverage(cov, by = "branch")
+    expect_equal(res$value, c(4, 0, 2, 2, 0, 2, 0, 0, 2, 2, 0))
+  }
+})
+
+test_that("compiled decisions report warnings and errors like uninstrumented code", {
+  env <- local_branch_env(c(
+    "f_switch <- function(x) switch(x, a = 1, b = 2)",
+    "f_warn <- function(x) if (sqrt(x) > 0) 1 else 2",
+    "f_index <- function(x) switch(x[[3L]], 1, 2)",
+    "f_if <- function(x) if (x) 1"
+  ))
+  calls <- function() {
+    list(
+      tryCatch(compiler::cmpfun(env$f_switch)(Inf), warning = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_warn)(-1), warning = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_index)(1:2), error = conditionCall),
+      tryCatch(compiler::cmpfun(env$f_if)(NA), error = conditionCall)[[1L]]
+    )
+  }
+  expected <- calls()
+  withr::local_options(covr.branch_coverage = TRUE)
+  with_coverage(got <- calls(), env = env)
+  expect_identical(got, expected)
 })
 
 test_that("the branches of `if` are counted, including an implicit `else`", {
@@ -356,4 +411,656 @@ test_that("line_branch_totals has no rows without branches", {
   ))
   expect_equal(NROW(res), 0)
   expect_named(res, c("filename", "line", "taken", "total"))
+})
+
+test_that("the branches of `while` are counted", {
+  src <- c(
+    "f_normal <- function(n) {",
+    "  while (n > 0) n <- n - 1",
+    "}",
+    "f_skip <- function(n) {",
+    "  while (n > 0) n <- n - 1",
+    "}",
+    "f_break <- function(n) {",
+    "  while (n > 0) {",
+    "    if (n == 2) break",
+    "    n <- n - 1",
+    "  }",
+    "}",
+    "f_return <- function(n) {",
+    "  while (n > 0) return(n)",
+    "}",
+    "f_error <- function(n) {",
+    "  while (n > 0) stop('boom')",
+    "}",
+    "f_unreached <- function(n) {",
+    "  while (n > 0) n <- n - 1",
+    "}",
+    "f_cond_break <- function(n) {",
+    "  while ({ if (n == 1) break; n > 0 }) n <- n - 1",
+    "}"
+  )
+  cov <- branch_coverage(
+    src,
+    paste(
+      "f_normal(3)",
+      "f_skip(0)",
+      "f_break(3)",
+      "f_return(2)",
+      "tryCatch(f_error(1), error = function(e) NULL)",
+      "f_cond_break(3)",
+      sep = "; "
+    )
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(
+    loops$functions,
+    rep(
+      c(
+        "f_normal",
+        "f_skip",
+        "f_break",
+        "f_return",
+        "f_error",
+        "f_unreached",
+        "f_cond_break"
+      ),
+      each = 2L
+    )
+  )
+  expect_equal(loops$label, rep(c("body", "exit"), 7L))
+  expect_equal(loops$value, c(3, 1, 0, 1, 2, 0, 1, 0, 1, 0, 0, 0, 2, 0))
+})
+
+test_that("conditions `while` rejects signal the same conditions and aren't counted", {
+  lines <- "f <- function(x) while (x) break"
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+  conditions <- list(NA, logical(), c(TRUE, FALSE), "yes")
+  signalled <- function(f) {
+    lapply(conditions, function(x) {
+      tryCatch(f(x), condition = function(c) {
+        list(class(c), conditionMessage(c))
+      })
+    })
+  }
+  expected <- signalled(plain$f)
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(res <- signalled(env$f), env = env)
+  expect_identical(res, expected)
+  expect_equal(attr(cov, "branches")[[1]]$value, c(0, 0))
+})
+
+test_that("the branches of `for` are counted across exit paths", {
+  src <- c(
+    "f_normal <- function(xs) {",
+    "  s <- 0L",
+    "  for (x in xs) s <- s + x",
+    "  s",
+    "}",
+    "f_empty <- function(xs) {",
+    "  for (x in xs) x",
+    "}",
+    "f_break_mid <- function(xs) {",
+    "  for (x in xs) if (x == 2L) break",
+    "}",
+    "f_break_last <- function(xs) {",
+    "  for (x in xs) if (x == 3L) break",
+    "}",
+    "f_next_last <- function(xs) {",
+    "  for (x in xs) if (x == 3L) next",
+    "}",
+    "f_return <- function(xs) {",
+    "  for (x in xs) return(x)",
+    "}",
+    "f_body_err <- function(xs) {",
+    "  for (x in xs) stop('boom')",
+    "}",
+    "f_seq_err <- function() {",
+    "  for (x in stop('seq')) x",
+    "}",
+    "f_unreached <- function(xs) {",
+    "  for (x in xs) x",
+    "}"
+  )
+  cov <- branch_coverage(
+    src,
+    paste(
+      "f_normal(1:3)",
+      "f_empty(integer())",
+      "f_break_mid(1:3)",
+      "f_break_last(1:3)",
+      "f_next_last(1:3)",
+      "f_return(1:3)",
+      "tryCatch(f_body_err(1:3), error = function(e) NULL)",
+      "tryCatch(f_seq_err(), error = function(e) NULL)",
+      sep = "; "
+    )
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(
+    loops$functions,
+    rep(
+      c(
+        "f_normal",
+        "f_empty",
+        "f_break_mid",
+        "f_break_last",
+        "f_next_last",
+        "f_return",
+        "f_body_err",
+        "f_seq_err",
+        "f_unreached"
+      ),
+      each = 2L
+    )
+  )
+  expect_equal(loops$label, rep(c("body", "exit"), 9L))
+  expect_equal(
+    loops$value,
+    c(3, 1, 0, 1, 2, 0, 3, 0, 3, 1, 1, 0, 1, 0, 0, 0, 0, 0)
+  )
+})
+
+test_that("`for` and `while` preserve value, visibility, frame locals, and syntax", {
+  lines <- c(
+    "f_for <- function(xs, stop_at = NA_integer_) {",
+    "  for (x in xs) {",
+    "    if (!is.na(stop_at) && x == stop_at) break",
+    "  }",
+    "}",
+    "f_while <- function(n) {",
+    "  while (n > 0) n <- n - 1",
+    "}",
+    "f_locals <- function(xs) {",
+    "  for (x in xs) {",
+    "    inside <- ls()",
+    "  }",
+    "  list(inside = inside, after = ls(), last = x)",
+    "}",
+    "f_if_else <- function(flag) {",
+    "  out <- 0L",
+    "  if (flag) for (i in 1:2) out <- out + i else out <- -1L",
+    "  out",
+    "}",
+    "f_missing_and_quotes <- function(m) {",
+    "  out <- list()",
+    "  for (i in seq_len(ncol(m))) {",
+    "    v <- m[, i]",
+    "    out[[i]] <- list(",
+    "      v = v,",
+    "      q1 = quote(break),",
+    "      q2 = base::quote(break),",
+    "      q3 = base:::quote(break),",
+    "      q4 = substitute(break),",
+    "      q5 = bquote(break),",
+    "      q6 = bquote(f(..(break))),",
+    "      q7 = expression(break),",
+    "      q8 = ~break,",
+    "      q9 = alist(a = break),",
+    "      q10 = base::alist(a = break)",
+    "    )",
+    "    switch(as.character(i), '1' = , '2' = break)",
+    "  }",
+    "  out",
+    "}"
+  )
+  plain <- local_branch_env(lines)
+  env <- local_branch_env(lines)
+  m <- matrix(1:4, nrow = 2L)
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    {
+      vis_for_norm <- withVisible(env$f_for(1:3))
+      vis_for_brk <- withVisible(env$f_for(1:3, stop_at = 2L))
+      vis_while <- withVisible(env$f_while(2L))
+      got_locals <- env$f_locals(1:2)
+      got_if_else <- c(env$f_if_else(TRUE), env$f_if_else(FALSE))
+      got_quotes <- env$f_missing_and_quotes(m)
+    },
+    env = env
+  )
+
+  expect_identical(vis_for_norm, list(value = NULL, visible = FALSE))
+  expect_identical(vis_for_brk, list(value = NULL, visible = FALSE))
+  expect_identical(vis_while, list(value = NULL, visible = FALSE))
+  expect_identical(got_locals, plain$f_locals(1:2))
+  expect_identical(got_if_else, c(3L, -1L))
+  expect_identical(got_quotes[[1L]]$v, c(1L, 2L))
+  expect_identical(got_quotes[[1L]]$q1, quote(break))
+  expect_identical(got_quotes[[1L]]$q2, quote(break))
+  expect_identical(got_quotes[[1L]]$q3, quote(break))
+  expect_identical(got_quotes[[1L]]$q4, quote(break))
+  expect_identical(got_quotes[[1L]]$q5, quote(break))
+  expect_identical(got_quotes[[1L]]$q6, quote(f(..(break))))
+  expect_identical(got_quotes[[1L]]$q7, expression(break))
+  expect_identical(got_quotes[[1L]]$q8[[2L]], quote(break))
+  expect_identical(got_quotes[[1L]]$q9, alist(a = break))
+  expect_identical(got_quotes[[1L]]$q10, alist(a = break))
+  mq <- tally_coverage(cov, by = "branch")
+  mq <- mq[mq$functions == "f_missing_and_quotes", ]
+  expect_equal(mq$label, c("body", "exit", "1, 2", "<no match>"))
+  expect_equal(mq$value, c(1, 0, 1, 0))
+})
+
+test_that("a `break` in the condition of a decision in a `for` loop leaves it", {
+  env <- local_branch_env(c(
+    "f_if <- function() for (i in 1:3) if (i == 2 && break) 1",
+    "f_switch <- function() {",
+    "  for (i in 1:3) switch({ if (i == 2) break; 1 }, a = 1, b = 2)",
+    "}",
+    "f_masked <- function(.Call) for (i in 1:3) if (i == 2 && break) 1"
+  ))
+  masked <- function(...) FALSE
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    got <- list(
+      env$f_if(),
+      env$f_switch(),
+      env$f_masked(masked),
+      compiler::cmpfun(env$f_if)(),
+      compiler::cmpfun(env$f_switch)(),
+      compiler::cmpfun(env$f_masked)(masked)
+    ),
+    env = env
+  )
+  expect_equal(got, rep(list(NULL), 6L))
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(
+    loops$functions,
+    rep(c("f_if", "f_switch", "f_masked"), each = 2L)
+  )
+  expect_equal(loops$value, c(4, 0, 4, 0, 4, 0))
+})
+
+test_that("nested loops, `break` in `for` seq, recursion, and `finally` work", {
+  src <- c(
+    "f_nested <- function() {",
+    "  for (i in 1:2) {",
+    "    for (j in 1:3) if (j == 2L) break",
+    "    k <- 1L",
+    "    while (k > 0L) break",
+    "    while (TRUE) break",
+    "    repeat break",
+    "    g <- function() for (m in 1:2) break",
+    "    g()",
+    "  }",
+    "}",
+    "f_seq_break <- function() {",
+    "  for (i in 1:2) {",
+    "    for (j in { if (i == 2L) break; 1:2 }) {",
+    "      if (j == 3L) break",
+    "    }",
+    "  }",
+    "}",
+    "f_finally <- function() {",
+    "  for (i in 1:3) {",
+    "    tryCatch(",
+    "      if (i == 1L) break,",
+    "      finally = {",
+    "        for (j in 1:2) j",
+    "      }",
+    "    )",
+    "  }",
+    "}",
+    "f_recurse <- function(depth, break_inner) {",
+    "  for (i in 1:2) {",
+    "    if (depth > 0L) {",
+    "      tryCatch(",
+    "        break,",
+    "        finally = f_recurse(depth - 1L, break_inner)",
+    "      )",
+    "    } else if (break_inner) {",
+    "      break",
+    "    }",
+    "  }",
+    "}",
+    "f_aborted_break <- function() {",
+    "  for (round in 1:2) {",
+    "    tryCatch(",
+    "      for (i in 1:2) {",
+    "        if (round == 1L) tryCatch(break, finally = stop('abort'))",
+    "      },",
+    "      error = function(e) NULL",
+    "    )",
+    "  }",
+    "}"
+  )
+
+  cov <- branch_coverage(
+    src,
+    paste(
+      "f_nested()",
+      "f_seq_break()",
+      "f_finally()",
+      "f_recurse(1L, FALSE)",
+      "f_recurse(1L, TRUE)",
+      "f_aborted_break()",
+      sep = "; "
+    )
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+
+  # f_nested: outer for (2, 1), inner for (4, 0), inner while (k > 0L) (2, 0),
+  # while (TRUE) and repeat have no branches, inner closure g's for (2, 0)
+  fn <- loops[loops$functions == "f_nested", ]
+  expect_equal(fn$line, c(2, 2, 3, 3, 5, 5, 8, 8))
+  expect_equal(fn$value, c(2, 1, 4, 0, 2, 0, 2, 0))
+
+  # f_seq_break: outer breaks during inner seq on i == 2 -> (2, 0);
+  # inner completes normally on i == 1 -> (2, 1)
+  fs <- loops[loops$functions == "f_seq_break", ]
+  expect_equal(fs$line, c(13, 13, 14, 14))
+  expect_equal(fs$value, c(2, 0, 2, 1))
+
+  # f_finally: outer breaks on i == 1 -> (1, 0); finally inner for -> (2, 1)
+  ff <- loops[loops$functions == "f_finally", ]
+  expect_equal(ff$line, c(20, 20, 24, 24))
+  expect_equal(ff$value, c(1, 0, 2, 1))
+
+  # f_recurse: call 1 (outer breaks: +1 body, +0 exit; inner finishes: +2 body,
+  # +1 exit) + call 2 (outer breaks: +1, +0; inner breaks: +1, +0) = (5, 1)
+  fr <- loops[loops$functions == "f_recurse", ]
+  expect_equal(fr$value, c(5, 1))
+
+  # f_aborted_break: outer for (2, 1); the inner for of round 1 is aborted by
+  # an error in the `finally` of its `break`, which takes back an `"exit"`
+  # that is never counted, so the one of round 2 is lost (+3, +0)
+  fa <- loops[loops$functions == "f_aborted_break", ]
+  expect_equal(fa$line, c(42, 42, 44, 44))
+  expect_equal(fa$value, c(2, 1, 3, 0))
+})
+
+test_that("`repeat` and literal `while (TRUE)` loops have no branches", {
+  cov <- branch_coverage(
+    c(
+      "f_repeat <- function(n) {",
+      "  repeat {",
+      "    n <- n - 1L",
+      "    if (n <= 0L) break",
+      "  }",
+      "}",
+      "f_while_true <- function(n) {",
+      "  while (TRUE) {",
+      "    n <- n - 1L",
+      "    if (n <= 0L) break",
+      "  }",
+      "}",
+      "f_while_T <- function() {",
+      "  T <- TRUE",
+      "  while (T) T <- FALSE",
+      "}"
+    ),
+    "f_repeat(2L); f_while_true(2L); f_while_T()"
+  )
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(
+    res[c("functions", "line", "label", "value")],
+    data.frame(
+      functions = c(
+        "f_repeat",
+        "f_repeat",
+        "f_while_true",
+        "f_while_true",
+        "f_while_T",
+        "f_while_T"
+      ),
+      line = c(4, 4, 10, 10, 15, 15),
+      label = c("TRUE", "FALSE", "TRUE", "FALSE", "body", "exit"),
+      value = c(1, 1, 1, 1, 1, 1)
+    )
+  )
+})
+
+test_that("`break` overridden by `finally` and namespaced nested loops work", {
+  src <- c(
+    "f_next_mid <- function() {",
+    "  for (i in 1:2) if (i == 1L) tryCatch(break, finally = next)",
+    "}",
+    "f_next_to_break <- function() {",
+    "  for (i in 1:2) if (i == 1L) tryCatch(next, finally = break)",
+    "}",
+    "f_both_jumps <- function(do_break) {",
+    "  for (i in 1:2) {",
+    "    if (do_break && i == 2L) break",
+    "    next",
+    "  }",
+    "}",
+    "f_ns_loops <- function() {",
+    "  for (i in 1:2) {",
+    "    base::`while`(TRUE, break)",
+    "    base:::`repeat`(break)",
+    "    base::`for`(j, 1:2, break)",
+    "    base::`function`(NULL, break)",
+    "  }",
+    "}",
+    "f_ns_for_seq <- function() {",
+    "  for (i in 1:2) {",
+    "    base::`for`(j, { if (i == 2L) break; 1:2 }, j)",
+    "  }",
+    "}"
+  )
+  cov <- branch_coverage(
+    src,
+    paste(
+      "f_next_mid()",
+      "f_next_to_break()",
+      "f_both_jumps(FALSE)",
+      "f_both_jumps(TRUE)",
+      "f_ns_loops()",
+      "f_ns_for_seq()",
+      sep = "; "
+    )
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(
+    loops$functions,
+    rep(
+      c(
+        "f_next_mid",
+        "f_next_to_break",
+        "f_both_jumps",
+        "f_ns_loops",
+        "f_ns_for_seq"
+      ),
+      each = 2L
+    )
+  )
+  # f_next_mid: `next` in `finally` overrides `break`, which still takes back
+  # the `"exit"` of the loop
+  expect_equal(loops$value, c(2, 0, 1, 0, 4, 1, 2, 1, 2, 0))
+})
+
+test_that("package_coverage() measures `for` and `while` branches", {
+  pkg <- withr::local_tempdir()
+  dir.create(file.path(pkg, "R"))
+  writeLines(
+    c("Package: TestLoopBranches", "Version: 0.1.0", "Title: Loops"),
+    file.path(pkg, "DESCRIPTION")
+  )
+  writeLines("exportPattern('^f_')", file.path(pkg, "NAMESPACE"))
+  writeLines(
+    c(
+      "f_for <- function(xs, stop_at = NA_integer_) {",
+      "  for (x in xs) if (!is.na(stop_at) && x == stop_at) break",
+      "}",
+      "f_while <- function(n) {",
+      "  while (n > 0L) n <- n - 1L",
+      "  while (TRUE) break",
+      "}"
+    ),
+    file.path(pkg, "R", "loops.R")
+  )
+
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- package_coverage(
+    pkg,
+    type = "none",
+    code = "TestLoopBranches::f_for(1:3, 2L); TestLoopBranches::f_while(2L)"
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(loops$functions, c("f_for", "f_for", "f_while", "f_while"))
+  expect_equal(loops$line, c(2, 2, 5, 5))
+  expect_equal(loops$value, c(2, 0, 2, 1))
+})
+
+test_that("byte-compiled `for` and `while` loops count branches identically", {
+  lines <- c(
+    "f <- function(xs, brk) {",
+    "  for (x in xs) if (brk) break",
+    "  n <- length(xs)",
+    "  while (n > 0L) {",
+    "    if (brk) break",
+    "    n <- n - 1L",
+    "  }",
+    "}"
+  )
+  env <- local_branch_env(lines)
+  withr::local_options(covr.branch_coverage = TRUE)
+  cov <- with_coverage(
+    {
+      cf <- compiler::cmpfun(env$f)
+      cf(1:2, FALSE)
+      cf(1:2, TRUE)
+    },
+    env = env
+  )
+  res <- tally_coverage(cov, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  expect_equal(loops$line, c(2, 2, 4, 4))
+  expect_equal(loops$value, c(3, 1, 3, 1))
+})
+
+test_that("loop branch coverage leaves line coverage unchanged and works with reporters and exclusions", {
+  src <- c(
+    "f <- function(xs) {",
+    "  s <- 0L",
+    "  for (x in xs) {",
+    "    if (x < 0L) break",
+    "    s <- s + x",
+    "  }",
+    "  while (s > 10L) s <- s - 10L",
+    "  for (y in xs) y # nocov",
+    "  s",
+    "}"
+  )
+  cov_plain <- code_coverage(paste(src, collapse = "\n"), "f(c(1L, -1L))")
+  cov_br <- branch_coverage(src, "f(c(1L, -1L))")
+
+  expect_equal(as.data.frame(cov_br)[-1], as.data.frame(cov_plain)[-1])
+  expect_equal(percent_coverage(cov_br), percent_coverage(cov_plain))
+
+  res <- tally_coverage(cov_br, by = "branch")
+  loops <- res[res$label %in% c("body", "exit"), ]
+  # Line 8 is excluded with # nocov
+  expect_equal(loops$line, c(3, 3, 7, 7))
+  expect_equal(loops$value, c(2, 0, 0, 1))
+
+  lcov_lines <- lcov(cov_br, withr::local_tempfile(fileext = ".info"))
+  expect_equal(
+    grep("^BRDA:", lcov_lines, value = TRUE),
+    c(
+      "BRDA:3,0,0,2",
+      "BRDA:3,0,1,0",
+      "BRDA:4,0,0,1",
+      "BRDA:4,0,1,1",
+      "BRDA:7,0,0,0",
+      "BRDA:7,0,1,1"
+    )
+  )
+
+  ann <- paste(annotate_coverage(cov_br), collapse = "\n")
+  expect_match(ann, "<- not taken: exit", fixed = TRUE)
+  expect_match(ann, "<- not taken: body", fixed = TRUE)
+})
+
+test_that("a break captured by a call is left as it is", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3) {",
+    "    x <- (function(e) substitute(e))(break)",
+    "    if (identical(x, quote(break))) break",
+    "  }",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "stopifnot(f() == 1L)")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value[res$label == "exit"], 0)
+})
+
+test_that("loops in code with tabs and non-ASCII text have branches", {
+  src <- c(
+    "f <- function() {",
+    "\twhile (FALSE) break",
+    "  for (i in \"\u00e9\") break",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(0, 1, 1, 0))
+})
+
+test_that("decisions on lines with tabs are kept when coverage is subset", {
+  src <- c(
+    "f <- function() {",
+    "\tfor(i in 1:2) break",
+    "\twhile(FALSE) 1",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(1, 0, 0, 1))
+  expect_equal(tally_coverage(cov[], by = "branch"), res)
+
+  # The line has 20 bytes, and `break` is the last 5
+  df <- as.data.frame(cov)
+  expect_equal(max(df$first_byte[df$first_line == 2L]), 16)
+  expect_equal(max(df$last_byte[df$first_line == 2L]), 20)
+})
+
+test_that("a file name with a carriage return keeps its line counts", {
+  skip_on_os("windows") # Windows file names can't contain a carriage return
+  withr::local_options(covr.branch_coverage = FALSE)
+  dir <- withr::local_tempdir()
+  src <- file.path(dir, "a\rb.R")
+  writeLines("f <- function(x) {\n y <- x + 1\n y\n}", src)
+  test <- file.path(dir, "test.R")
+  writeLines("f(1)", test)
+  cov <- file_coverage(src, test)
+  expect_equal(unname(vapply(cov, function(x) x$value, 0))[1:2], c(1, 1))
+})
+
+test_that("reading coverage while a break unwinds doesn't count an exit", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3)",
+    "    tryCatch(break, finally = covr::current_coverage())",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(1, 0))
+})
+
+test_that("resetting coverage while a break unwinds doesn't count an exit", {
+  src <- c(
+    "f <- function() {",
+    "  for (i in 1:3)",
+    "    tryCatch(break, finally = covr::current_coverage(reset = TRUE))",
+    "  i",
+    "}"
+  )
+  cov <- branch_coverage(src, "f()")
+  res <- tally_coverage(cov, by = "branch")
+  expect_equal(res$value, c(0, 0))
 })

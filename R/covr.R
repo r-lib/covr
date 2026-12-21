@@ -22,7 +22,7 @@
 #'
 #' \itemize{
 #'   \item `covr.branch_coverage`: If `TRUE` (default `FALSE`), also record
-#'     which branches of each `if` and `switch()` in R code were taken. This
+#'     which branches of each decision (e.g. `if`) in R code were taken. This
 #'     is experimental. It must be set before the code is instrumented, e.g.
 #'     before calling `package_coverage()`. For more details, see
 #'     `?covr.branch_coverage`.
@@ -216,7 +216,7 @@ current_coverage <- function(reset = FALSE) {
   sync_counts()
   coverage <- as_coverage(.counters)
   if (isTRUE(reset)) {
-    zero_counters()
+    zero_counters(keep_pending = TRUE)
   }
   coverage
 }

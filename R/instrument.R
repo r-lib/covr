@@ -282,12 +282,9 @@ instrument_installed_package <- function(pkg_name, lib) {
   # Whether a `.Call` that `.onLoad()` defines would mask the saved counters,
   # for `restore_counters()`. Byte-compiled code calls the `.Call` primitive
   # directly, as the compiler inlines base functions that the namespace
-  # doesn't define, and counters that record tests don't call `.Call`. This is
-  # checked while the promises of the package's code are placeholders, as
-  # `dot_call()` would force one named `.Call`.
-  maskable <- !compiled &&
-    !isTRUE(getOption("covr.record_tests", FALSE)) &&
-    identical(dot_call(ns), as.symbol(".Call"))
+  # doesn't define. Check while the promises of the package's code are
+  # placeholders, as `dot_call()` would force one named `.Call`.
+  maskable <- !compiled && identical(dot_call(ns), as.symbol(".Call"))
   delayed <- bind_delayed()
 
   # The functions hold promises that read the original database, which is left
@@ -312,7 +309,10 @@ instrument_installed_package <- function(pkg_name, lib) {
   # instrumented packages too, whose traces are saved by their own process.
   counters <- list2env(scope_counters(pkg_name), parent = emptyenv())
   counters <- portable_srcfiles(counters)
-  attr(counters, "maskable") <- maskable
+  # Counters that record tests only call `.Call` when counting branches.
+  attr(counters, "maskable") <- maskable &&
+    (!isTRUE(getOption("covr.record_tests", FALSE)) ||
+      !is.null(counters[["branches"]]))
   attr(counters, "delayed") <- delayed
   saveRDS(counters, counters_file)
   done <- TRUE
@@ -632,17 +632,21 @@ add_saved_counters <- function(saved) {
     ls(.counters, all.names = TRUE)
   )]
   list2env(counters, .counters)
-  if (
-    is.environment(saved_branches) &&
-      !identical(saved_branches, .counters$branches)
-  ) {
+  if (is.environment(saved_branches)) {
     branches <- .counters$branches
-    for (key in setdiff(
-      ls(saved_branches, all.names = TRUE),
-      ls(branches, all.names = TRUE)
-    )) {
-      branches[[key]] <- saved_branches[[key]]
+    if (!identical(saved_branches, branches)) {
+      for (key in setdiff(
+        ls(saved_branches, all.names = TRUE),
+        ls(branches, all.names = TRUE)
+      )) {
+        branches[[key]] <- saved_branches[[key]]
+      }
     }
+    # The arms of the decisions counted in C (see `arm_count()`)
+    keys <- ls(saved_branches, all.names = TRUE)
+    register_count(unlist(lapply(keys, function(key) {
+      arm_keys(key, length(saved_branches[[key]]$value))
+    })))
   }
   register_count(names(counters)[
     !vapply(counters, function(x) is.null(x$value), logical(1))

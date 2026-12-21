@@ -29,7 +29,7 @@ report()
 
 \itemize{
 \item \code{covr.branch_coverage}: If \code{TRUE} (default \code{FALSE}), also record
-which branches of each \code{if} and \code{switch()} in R code were taken. This
+which branches of each decision (e.g. \code{if}) in R code were taken. This
 is experimental. It must be set before the code is instrumented, e.g.
 before calling \code{package_coverage()}. For more details, see
 \code{?covr.branch_coverage}.

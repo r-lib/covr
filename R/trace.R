@@ -93,7 +93,11 @@ trace_environment <- function(env, scope = anonymous_scope) {
 # called in place of the primitive, e.g. one that a package defines to wrap
 # the calls to its compiled code, as parzer does. `replacement()` checks this
 # once for each traced function, from its enclosing environment, which is
-# cheaper than looking up `base::.Call` in every count.
+# cheaper than looking up `base::.Call` in every count. `trace_calls()` also
+# calls `base::.Call` in a function that could bind `.Call` itself (see
+# `binds_dot_call()`), but not in others: the compiler only attributes a
+# warning or error that a counter is evaluating to the call of the function if
+# the counter's call starts with a symbol.
 dot_call <- function(env) {
   fun <- get0(".Call", envir = env, mode = "function")
   if (is.null(fun) || identical(fun, base::.Call)) {
@@ -101,6 +105,42 @@ dot_call <- function(env) {
   } else {
     base_call(".Call")
   }
+}
+
+# Whether the closure `fun` could bind `.Call` where it runs, which the
+# counters in it would call instead of the primitive, and which can't be seen
+# from its enclosing environment: it has an argument named `.Call`, or `.Call`
+# is in its code but as the function of a call, e.g. in `.Call <- f`,
+# `assign(".Call", f)`, `with(list(.Call = f), ...)` or `function(.Call) ...`.
+binds_dot_call <- function(fun) {
+  mentions_dot_call(formals(fun)) || mentions_dot_call(body(fun))
+}
+
+mentions_dot_call <- function(x) {
+  if (is.symbol(x)) {
+    return(identical(x, as.symbol(".Call")))
+  }
+  if (is.character(x)) {
+    return(".Call" %in% x)
+  }
+  if (!is.call(x) && !is.pairlist(x) && !is.expression(x)) {
+    return(FALSE)
+  }
+  if (".Call" %in% names(x)) {
+    return(TRUE)
+  }
+  idx <- seq_along(x)
+  # Calling `.Call()` doesn't bind it
+  head <- if (is.call(x)) x[[1L]]
+  if (is.symbol(head) || identical(head, base_call(".Call"))) {
+    idx <- idx[-1L]
+  }
+  for (i in idx) {
+    if (!is_missing_arg(x[[i]]) && mentions_dot_call(x[[i]])) {
+      return(TRUE)
+    }
+  }
+  FALSE
 }
 
 # Replace one function, outside `trace_environment()`, recording it in `scope`
@@ -539,7 +579,7 @@ as_coverage_with_tests <- function(counters) {
   # `[[` rather than `$` for the elements that are not traces, which would
   # partially match the key of a trace in a file whose name starts with "tests"
   # or "branches"
-  branches <- as_branch_list(counters[["branches"]])
+  branches <- clamp_branches(as_branch_list(counters[["branches"]]))
   counters[["branches"]] <- NULL
   tests <- counters[["tests"]]
   counters[["tests"]] <- NULL

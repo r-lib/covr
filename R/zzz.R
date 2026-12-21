@@ -38,7 +38,15 @@
     options(op_covr[toset])
   }
 
+  # The slow paths of the branches of `if`, `while` and `switch()` (see
+  # src/count.c)
+  .Call(covr_set_fallbacks, branch_index, switch_misses)
+
   invisible()
+}
+
+.onUnload <- function(libpath) {
+  .Call(covr_set_fallbacks, NULL, NULL)
 }
 
 .onAttach <- function(libname, pkgname) {

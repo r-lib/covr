@@ -116,12 +116,16 @@ test_that("save_trace_and_clear() only clears the markers of its package", {
   dir <- tempfile()
   dir.create(dir)
   local_mocked_bindings(save_trace = function(...) NULL)
-  register_trace(new.env(), dir, scope = "pkg")
-  register_trace(new.env(), dir, scope = "pkg2")
+  # Keep the environments, or a collection would run their finalizers, which
+  # clear the markers this checks
+  envs <- list(new.env(), new.env())
+  register_trace(envs[[1]], dir, scope = "pkg")
+  register_trace(envs[[2]], dir, scope = "pkg2")
 
   save_trace_and_clear(dir, "pkg")
 
   expect_match(list.files(dir), "^covr_pending_[0-9]+_pkg2_")
+  force(envs)
 })
 
 test_that("traces are read with the counters they copied to their directory", {

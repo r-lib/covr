@@ -383,6 +383,41 @@ test_that("counters only call `base::.Call` where `.Call` is masked", {
   expect_identical(dot_call(new.env(parent = env)), quote(base::.Call))
 })
 
+test_that("decisions only call `base::.Call` in functions that could bind `.Call`", {
+  env <- local_branch_env(c(
+    "plain <- function(x) if (x) 1 else 2",
+    "calls <- function(x) if (.Call(foo, x)) 1 else 2",
+    "formal <- function(.Call) if (.Call) 1 else 2",
+    "local <- function(x) { .Call <- identity; if (x) 1 else 2 }",
+    "string <- function(x) { assign('.Call', identity); if (x) 1 else 2 }",
+    "named <- function(x) with(list(.Call = identity), if (x) 1 else 2)",
+    "nested <- function(x) { g <- function(.Call) 1; if (x) 1 else 2 }"
+  ))
+  withr::local_options(covr.branch_coverage = TRUE)
+  clear_counters()
+  withr::defer(clear_counters())
+  uses_base_call <- vapply(
+    ls(env),
+    function(name) {
+      code <- deparse(body(trace_calls(env[[name]], name)))
+      grepl("base::.Call(", paste(code, collapse = ""), fixed = TRUE)
+    },
+    logical(1)
+  )
+  expect_equal(
+    uses_base_call,
+    c(
+      calls = FALSE,
+      formal = TRUE,
+      local = TRUE,
+      named = TRUE,
+      nested = TRUE,
+      plain = FALSE,
+      string = TRUE
+    )
+  )
+})
+
 test_that("instrumented code has no function objects in it", {
   # Code that walks the calls of a function and expects each function in them
   # to have a body and an environment fails on primitives. callr does, to remove
