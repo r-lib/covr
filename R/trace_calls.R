@@ -61,16 +61,19 @@ trace_calls <- function(
   # components of `y` are only looked up in the parse data when a conditional
   # nested in them needs one, and then only once for all of them.
   recurse_imputed <- function(y, ref, quotation = NULL) {
-    # Keep braceless patterns captured by quote() as written (#800). Braces
-    # still supply their own srcrefs, so quoted generated bodies are traced.
+    # Keep braceless patterns captured by quote() as written (#800): their
+    # conditionals get no imputed srcrefs (see `trace_calls()`). Braces still
+    # supply their own srcrefs, so quoted generated bodies are traced, and the
+    # unquoted operands of a template are evaluated code.
     if (
       is.null(quotation) &&
         is.call(y) &&
         identical(base_call_name(y[[1L]]), "quote") &&
-        (!is.symbol(y[[1L]]) || !isTRUE(the$trace_quote_masked)) &&
-        !isTRUE(the$trace_in_template)
+        (!is.symbol(y[[1L]]) || !"quote" %in% the$trace_bound)
     ) {
-      ref <- NULL
+      old_suppress <- the$trace_suppress
+      the$trace_suppress <- TRUE
+      on.exit(the$trace_suppress <- old_suppress, add = TRUE)
     }
     if (is.null(ref)) {
       if (is.null(quotation)) {
@@ -129,18 +132,32 @@ trace_calls <- function(
       }
     }
   } else if (is.call(x)) {
-    # Inside a quasiquotation template, a quote() can hold evaluated code, e.g.
-    # `bquote(quote(.(if (x) a else b)))`, so it keeps its imputed srcrefs.
-    if (is_template_call(x)) {
-      old_in_template <- the$trace_in_template
-      the$trace_in_template <- TRUE
-      on.exit(the$trace_in_template <- old_in_template, add = TRUE)
+    # Quoted syntax stays as written, except code with its own srcrefs and
+    # the unquoted operands of a template, e.g. `.(if (x) a else b)` in
+    # `bquote(quote(...))`, which are evaluated.
+    suppress <- isTRUE(the$trace_suppress)
+    if (
+      suppress &&
+        (!is.null(attr(x, "srcref")) || is_template_unquote(x))
+    ) {
+      suppress <- FALSE
+      old_suppress <- the$trace_suppress
+      the$trace_suppress <- FALSE
+      on.exit(the$trace_suppress <- old_suppress, add = TRUE)
+    }
+    if (!suppress) {
+      kind <- template_kind(x[[1L]])
+      if (!is.null(kind)) {
+        old_template <- the$trace_template
+        the$trace_template <- kind
+        on.exit(the$trace_template <- old_template, add = TRUE)
+      }
     }
     # `impute_srcref()` only needs the srcref of conditionals, so `impute_ref()`
     # is not called for other calls.
     src_ref <- attr(x, "srcref")
     own_ref <- NULL
-    if (is.null(src_ref) && is_conditional_or_loop(x)) {
+    if (is.null(src_ref) && !suppress && is_conditional_or_loop(x)) {
       own_ref <- parent_ref %||% (if (!is.null(impute_ref)) impute_ref())
       src_ref <- impute_srcref(x, own_ref)
     }
@@ -266,9 +283,20 @@ trace_calls <- function(
     the$trace_env <- environment(x)
     on.exit(the$trace_env <- old_env, add = TRUE)
 
-    old_quote_masked <- the$trace_quote_masked
-    the$trace_quote_masked <- quote_is_masked(x)
-    on.exit(the$trace_quote_masked <- old_quote_masked, add = TRUE)
+    old_bound <- the$trace_bound
+    old_suppress <- the$trace_suppress
+    old_template <- the$trace_template
+    the$trace_bound <- bound_quotation_names(x)
+    the$trace_suppress <- NULL
+    the$trace_template <- NULL
+    on.exit(
+      {
+        the$trace_bound <- old_bound
+        the$trace_suppress <- old_suppress
+        the$trace_template <- old_template
+      },
+      add = TRUE
+    )
 
     if (
       !is.null(attr(x, "srcref")) &&
@@ -315,25 +343,37 @@ trace_calls <- function(
   }
 }
 
-# An unqualified quote() might evaluate its argument if the function binds
-# it, or its enclosing environments contain another binding. Don't read such
-# bindings: they can be active or unforced promises, which run user code.
-quote_is_masked <- function(fun) {
-  if (
-    "quote" %in%
-      names(formals(fun)) ||
-      binds_name(formals(fun), "quote") ||
-      binds_name(body(fun), "quote")
-  ) {
-    return(TRUE)
+rlang_templates <- c("expr", "exprs", "quo", "quos", "inject")
+
+# The names of quote() and the template functions that `fun` binds itself.
+# `quote` also counts as bound if its enclosing environments bind it before
+# base, which isn't read: it can be active or an unforced promise, which runs
+# user code.
+bound_quotation_names <- function(fun) {
+  names <- c("quote", "bquote", rlang_templates)
+  bound <- names[vapply(
+    names,
+    function(name) {
+      name %in%
+        names(formals(fun)) ||
+        binds_name(formals(fun), name) ||
+        binds_name(body(fun), name)
+    },
+    logical(1)
+  )]
+  if (!"quote" %in% bound && encloses_binding(environment(fun), "quote")) {
+    bound <- c(bound, "quote")
   }
-  env <- environment(fun)
+  bound
+}
+
+encloses_binding <- function(env, name) {
   while (
     !identical(env, emptyenv()) &&
       !identical(env, baseenv()) &&
       !identical(env, .BaseNamespaceEnv)
   ) {
-    if (exists("quote", envir = env, inherits = FALSE)) {
+    if (exists(name, envir = env, inherits = FALSE)) {
       return(TRUE)
     }
     env <- parent.env(env)
@@ -350,16 +390,40 @@ binds_name <- function(x, name) {
   }
   if (is.call(x)) {
     head <- base_call_name(x[[1L]])
-    target <- if (length(x) >= 2L && !is_missing_arg(x[[2L]])) x[[2L]]
-    is_target <- identical(target, as.symbol(name)) || identical(target, name)
+    is_target <- function(target) {
+      identical(target, as.symbol(name)) || identical(target, name)
+    }
+    first <- if (length(x) >= 2L && !is_missing_arg(x[[2L]])) x[[2L]]
     if (
       !is.null(head) &&
-        ((head %in%
-          c("<-", "=", "<<-", "assign", "delayedAssign", "makeActiveBinding") &&
-          is_target) ||
-          (head == "function" && name %in% names(x[[2L]])))
+        ((head %in% c("<-", "=", "<<-", "for") && is_target(first)) ||
+          (head == "function" && name %in% names(first)))
     ) {
       return(TRUE)
+    }
+    # The binding of a name by these is their matched argument.
+    arg <- switch(
+      head %||% "",
+      assign = ,
+      delayedAssign = "x",
+      makeActiveBinding = "sym",
+      with = ,
+      within = "data"
+    )
+    if (!is.null(arg)) {
+      fun <- if (head %in% c("with", "within")) {
+        function(data, expr, ...) NULL
+      } else {
+        get(head, baseenv())
+      }
+      matched <- tryCatch(as.list(match.call(fun, x)), error = function(e) NULL)
+      value <- matched[[arg]]
+      if (
+        is_target(value) ||
+          (arg == "data" && is.call(value) && name %in% names(value))
+      ) {
+        return(TRUE)
+      }
     }
   }
   for (i in seq_along(x)) {
@@ -370,23 +434,89 @@ binds_name <- function(x, name) {
   FALSE
 }
 
-# Whether `x` is a quasiquotation template whose unquoted parts are evaluated:
-# `bquote()` or rlang's `expr()`, `exprs()`, `quo()`, `quos()` or `inject()`.
-is_template_call <- function(x) {
-  head <- x[[1L]]
-  rlang_funs <- c("expr", "exprs", "quo", "quos", "inject")
+# `"bquote"` or `"rlang"` if `head` calls `bquote()` or one of rlang's
+# templates, whose unquoted operands are evaluated, else `NULL`. An unqualified
+# name must be found as that function from the function being traced, without
+# reading active bindings or unforced promises.
+template_kind <- function(head) {
   if (is.symbol(head)) {
-    return(as.character(head) %in% c("bquote", rlang_funs))
+    ns <- NULL
+    name <- as.character(head)
+  } else if (
+    is.call(head) &&
+      length(head) == 3L &&
+      (identical(head[[1L]], as.symbol("::")) ||
+        identical(head[[1L]], as.symbol(":::"))) &&
+      is.symbol(head[[2L]]) &&
+      is.symbol(head[[3L]])
+  ) {
+    ns <- as.character(head[[2L]])
+    name <- as.character(head[[3L]])
+  } else {
+    return(NULL)
   }
-  is.call(head) &&
-    length(head) == 3L &&
-    (identical(head[[1L]], as.symbol("::")) ||
-      identical(head[[1L]], as.symbol(":::"))) &&
-    is.symbol(head[[3L]]) &&
-    ((identical(head[[2L]], as.symbol("base")) &&
-      identical(head[[3L]], as.symbol("bquote"))) ||
-      (identical(head[[2L]], as.symbol("rlang")) &&
-        as.character(head[[3L]]) %in% rlang_funs))
+  kind <- if (name == "bquote") {
+    "bquote"
+  } else if (name %in% rlang_templates) {
+    "rlang"
+  }
+  if (is.null(kind)) {
+    return(NULL)
+  }
+  pkg <- if (kind == "bquote") "base" else "rlang"
+  if (!is.null(ns)) {
+    return(if (ns == pkg) kind)
+  }
+  if (name %in% the$trace_bound || !resolves_to(name, pkg)) {
+    return(NULL)
+  }
+  kind
+}
+
+# Whether `name`, looked up from the function being traced, is a function of
+# the package `pkg`.
+resolves_to <- function(name, pkg) {
+  env <- the$trace_env %||% globalenv()
+  while (!identical(env, emptyenv())) {
+    if (exists(name, envir = env, inherits = FALSE)) {
+      # The lazy-load promises of base and of the package itself run no user
+      # code.
+      if (identical(env, baseenv()) || identical(env, .BaseNamespaceEnv)) {
+        return(pkg == "base")
+      }
+      if (isNamespace(env) && getNamespaceName(env) == pkg) {
+        return(TRUE)
+      }
+      if (
+        bindingIsActive(name, env) || isTRUE(is_unforced_promise(env, name))
+      ) {
+        return(FALSE)
+      }
+      fun <- get(name, envir = env, inherits = FALSE)
+      return(
+        is.function(fun) &&
+          environmentName(topenv(environment(fun) %||% baseenv())) == pkg
+      )
+    }
+    env <- parent.env(env)
+  }
+  FALSE
+}
+
+# Whether `x` is an unquote of the template being traced: `.()` or `..()` of
+# `bquote()`, or `!!` (also `!!!`) of rlang.
+is_template_unquote <- function(x) {
+  head <- x[[1L]]
+  switch(
+    the$trace_template %||% "",
+    bquote = identical(head, as.symbol(".")) ||
+      identical(head, as.symbol("..")),
+    rlang = identical(head, as.symbol("!")) &&
+      length(x) == 2L &&
+      is.call(x[[2L]]) &&
+      identical(x[[2L]][[1L]], as.symbol("!")),
+    FALSE
+  )
 }
 
 .counters <- new.env(parent = emptyenv())

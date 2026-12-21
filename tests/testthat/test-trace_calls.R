@@ -254,6 +254,21 @@ test_that("local and formal quote bindings retain executable coverage (#800)", {
   }
 })
 
+test_that("loops, assign() and with() bindings mask quote (#800)", {
+  for (line in c(
+    "for (quote in list(function(e) e)) NULL",
+    "assign(value = function(e) e, x = 'quote')",
+    "with(list(quote = function(e) e), NULL)"
+  )) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      line,
+      "\n  quote(if (x)\n    1\n  else\n    2)\n}"
+    )
+    expect_contains(zero_coverage(code_coverage(source, "f(TRUE)"))$line, 6)
+  }
+})
+
 test_that("argument names and strings don't mask quote (#800)", {
   local_clean_traces()
   for (line in c(
@@ -271,6 +286,38 @@ test_that("argument names and strings don't mask quote (#800)", {
     utils::capture.output(res <- trace_calls(env$f)("a"))
     utils::capture.output(expected <- env$f("a"))
     expect_identical(res, expected)
+  }
+})
+
+test_that("quoted syntax in templates stays as written (#800)", {
+  local_clean_traces()
+  cases <- list(
+    c("f <- function(x) bquote(quote(if (.(x)) a else b))", "quote(c)"),
+    c("f <- function(x) rlang::expr(quote(for (i in !!x) NULL))", "quote(c)"),
+    c("f <- function(x) bquote(quote(if (a) b else c))", "1"),
+    c("f <- function(x) bquote(g(.(x), quote(for (i in y) NULL)))", "1"),
+    c("f <- function(x) rlang::inject(quote(for (i in y) NULL))", "1"),
+    c("f <- function(x) bquote(.(identity(quote(if (a) b else c))))", "1"),
+    c(
+      "f <- function(x) eval(bquote(function() quote(if (a) b else c)))()",
+      "1"
+    ),
+    c(
+      paste(
+        "f <- function(x) bquote(h(..(lapply(1, function(x)",
+        "quote(for (i in y) NULL)))), splice = TRUE)"
+      ),
+      "1"
+    ),
+    c(
+      "f <- function(x) { expr <- function(e) e; expr(quote(if (a) b else c)) }",
+      "1"
+    )
+  )
+  for (case in cases) {
+    env <- local_branch_env(case[[1]])
+    arg <- eval(str2lang(case[[2]]))
+    expect_identical(trace_calls(env$f)(arg), env$f(arg))
   }
 })
 
