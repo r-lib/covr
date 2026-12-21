@@ -7,6 +7,7 @@
 #include <Rdefines.h>
 #include <stdlib.h>  // for NULL
 #include <stdint.h> // for uint64_t
+#include <string.h> // for memcmp
 
 
 inline static
@@ -211,6 +212,10 @@ static SEXP R_mapAttrib(SEXP x, SEXP (*FUN)(SEXP, SEXP, void *), void *data) {
 }
 #endif
 
+// Before R 4.2, defining USE_RINTERNALS makes `R_CheckStack()` a macro using
+// variables that aren't in the headers; use the function.
+#undef R_CheckStack
+
 static SEXP srcref_sym, srcfile_sym, whole_srcref_sym;
 
 // Source references are kept, as their `srcfile` environment is needed to
@@ -331,8 +336,16 @@ static SEXP strip_envs(SEXP x) {
   } else if (d.changes != R_NilValue && out == x) {
     REPROTECT(out = shallow_duplicate(x), ipx);
   }
+  // `Rf_setAttrib()` checks attributes such as `comment` and `names`, which
+  // the slots of S4 objects needn't satisfy; these can't hold environments in
+  // other objects.
+  Rboolean s4 = isS4(x);
   for (SEXP c = d.changes; c != R_NilValue; c = CDR(c)) {
-    Rf_setAttrib(out, TAG(c), CAR(c));
+    if (s4) {
+      REPROTECT(out = R_do_slot_assign(out, TAG(c), CAR(c)), ipx);
+    } else {
+      Rf_setAttrib(out, TAG(c), CAR(c));
+    }
   }
 
   UNPROTECT(2);
@@ -379,6 +392,106 @@ static Rboolean same_attrib(SEXP stripped, SEXP x) {
   return d.n == 0;
 }
 
+// Doubles are equal as in `identical()`: NA only equals NA, NaN equals NaN,
+// and 0 equals -0.
+static Rboolean same_double(double a, double b) {
+  if (R_IsNA(a) || R_IsNA(b)) return R_IsNA(a) && R_IsNA(b);
+  if (ISNAN(a) || ISNAN(b)) return ISNAN(a) && ISNAN(b);
+  return a == b;
+}
+
+#define REGION_SIZE 512
+
+// Whether the elements of the atomic vectors `a` and `b`, of the same type and
+// length, are identical. Vectors without a data pointer, such as compact ALTREP
+// sequences, are read in chunks, so they aren't expanded.
+static Rboolean same_atomic_elements(SEXP a, SEXP b) {
+  R_xlen_t n = XLENGTH(a);
+  const void *data_a = TYPEOF(a) == STRSXP ? NULL : DATAPTR_OR_NULL(a);
+  const void *data_b = TYPEOF(b) == STRSXP ? NULL : DATAPTR_OR_NULL(b);
+  if (data_a != NULL && data_b != NULL) {
+    // e.g. ALTREP wrappers of the same vector
+    if (data_a == data_b) return TRUE;
+    switch (TYPEOF(a)) {
+    case LGLSXP:
+    case INTSXP:
+      return memcmp(data_a, data_b, n * sizeof(int)) == 0;
+    case RAWSXP:
+      return memcmp(data_a, data_b, n) == 0;
+    case REALSXP: {
+      const double *pa = data_a, *pb = data_b;
+      for (R_xlen_t i = 0; i < n; i++) {
+        if (!same_double(pa[i], pb[i])) return FALSE;
+      }
+      return TRUE;
+    }
+    default:
+      break;
+    }
+  }
+  switch (TYPEOF(a)) {
+  case LGLSXP:
+  case INTSXP: {
+    int buf_a[REGION_SIZE], buf_b[REGION_SIZE];
+    for (R_xlen_t i = 0; i < n; i += REGION_SIZE) {
+      R_xlen_t k = TYPEOF(a) == LGLSXP
+                       ? LOGICAL_GET_REGION(a, i, REGION_SIZE, buf_a)
+                       : INTEGER_GET_REGION(a, i, REGION_SIZE, buf_a);
+      if (TYPEOF(a) == LGLSXP) {
+        LOGICAL_GET_REGION(b, i, REGION_SIZE, buf_b);
+      } else {
+        INTEGER_GET_REGION(b, i, REGION_SIZE, buf_b);
+      }
+      if (memcmp(buf_a, buf_b, k * sizeof(int)) != 0) return FALSE;
+    }
+    return TRUE;
+  }
+  case REALSXP: {
+    double buf_a[REGION_SIZE], buf_b[REGION_SIZE];
+    for (R_xlen_t i = 0; i < n; i += REGION_SIZE) {
+      R_xlen_t k = REAL_GET_REGION(a, i, REGION_SIZE, buf_a);
+      REAL_GET_REGION(b, i, REGION_SIZE, buf_b);
+      for (R_xlen_t j = 0; j < k; j++) {
+        if (!same_double(buf_a[j], buf_b[j])) return FALSE;
+      }
+    }
+    return TRUE;
+  }
+  case CPLXSXP: {
+    Rcomplex buf_a[REGION_SIZE], buf_b[REGION_SIZE];
+    for (R_xlen_t i = 0; i < n; i += REGION_SIZE) {
+      R_xlen_t k = COMPLEX_GET_REGION(a, i, REGION_SIZE, buf_a);
+      COMPLEX_GET_REGION(b, i, REGION_SIZE, buf_b);
+      for (R_xlen_t j = 0; j < k; j++) {
+        if (!same_double(buf_a[j].r, buf_b[j].r) ||
+            !same_double(buf_a[j].i, buf_b[j].i)) {
+          return FALSE;
+        }
+      }
+    }
+    return TRUE;
+  }
+  case RAWSXP: {
+    Rbyte buf_a[REGION_SIZE], buf_b[REGION_SIZE];
+    for (R_xlen_t i = 0; i < n; i += REGION_SIZE) {
+      R_xlen_t k = RAW_GET_REGION(a, i, REGION_SIZE, buf_a);
+      RAW_GET_REGION(b, i, REGION_SIZE, buf_b);
+      if (memcmp(buf_a, buf_b, k) != 0) return FALSE;
+    }
+    return TRUE;
+  }
+  case STRSXP:
+    for (R_xlen_t i = 0; i < n; i++) {
+      SEXP sa = STRING_ELT(a, i), sb = STRING_ELT(b, i);
+      // strings in different encodings can be equal
+      if (sa != sb && !R_compute_identical(sa, sb, 16)) return FALSE;
+    }
+    return TRUE;
+  default:
+    return FALSE; // # nocov
+  }
+}
+
 // Whether `identical(stripped, strip_envs(x))`, without copying `x`. Parts that
 // are the same object are equal, so this is fast for a call whose arguments
 // are shared with `stripped`, whatever their size.
@@ -390,10 +503,22 @@ static Rboolean same_ignoring_envs(SEXP stripped, SEXP x) {
   case ENVSXP:
     return stripped == R_EmptyEnv;
   case CLOSXP:
+    // the bodies are compared as `identical()` does, without their bytecode,
+    // as a function can be compiled between two calls
     return R_compute_identical(R_ClosureFormals(stripped), R_ClosureFormals(x),
                                16) &&
-           R_compute_identical(R_ClosureBody(stripped), R_ClosureBody(x), 16) &&
+           R_compute_identical(R_ClosureExpr(stripped), R_ClosureExpr(x), 16) &&
            R_ClosureEnv(stripped) == R_EmptyEnv && same_attrib(stripped, x);
+  case LGLSXP:
+  case INTSXP:
+  case REALSXP:
+  case CPLXSXP:
+  case STRSXP:
+  case RAWSXP:
+    return XLENGTH(stripped) == XLENGTH(x) &&
+           same_atomic_elements(stripped, x) && same_attrib(stripped, x);
+  case S4SXP:
+    return same_attrib(stripped, x);
   case LANGSXP:
   case LISTSXP: {
     SEXP a = stripped, b = x;
@@ -415,12 +540,9 @@ static Rboolean same_ignoring_envs(SEXP stripped, SEXP x) {
     }
     return same_attrib(stripped, x);
   }
-  default: {
-    SEXP x_stripped = PROTECT(strip_envs(x));
-    Rboolean same = R_compute_identical(stripped, x_stripped, 16);
-    UNPROTECT(1);
-    return same;
-  }
+  default:
+    // `strip_envs()` leaves the other types as they are
+    return R_compute_identical(stripped, x, 16);
   }
 }
 

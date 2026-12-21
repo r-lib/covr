@@ -452,6 +452,7 @@ test_that("covr.record_tests: counts calls without srcrefs holding environments 
 
 test_that("covr.record_tests: doesn't dispatch on objects in recorded calls (#805)", {
   skip_if_not_installed("shiny")
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "Running under covr")
 
   cov <- withr::with_options(c("covr.record_tests" = TRUE), {
     code_coverage(
@@ -468,6 +469,7 @@ test_that("covr.record_tests: doesn't dispatch on objects in recorded calls (#80
 })
 
 test_that("covr.record_tests: strips environments from deeply nested lists (#805)", {
+  skip_if(identical(Sys.getenv("R_COVR"), "true"), "Running under covr")
   cov <- withr::with_options(c("covr.record_tests" = TRUE), {
     code_coverage(
       "f <- function(tree) { x <- 1; x + 1 }",
@@ -500,6 +502,37 @@ test_that("strip_envs() keeps parts without environments and compares calls with
   withr::defer(.current_test$src_call <- old)
   expect_identical(is_current_call(call), TRUE)
   call[[3L]] <- as.list(1:11)
+  expect_identical(is_current_call(call), FALSE)
+})
+
+test_that("strip_envs() sets the slots of S4 objects as slots (#805)", {
+  Comment <- methods::setClass(
+    "CovrComment805",
+    slots = c(comment = "list"),
+    where = environment()
+  )
+  e <- new.env()
+  x <- Comment(comment = list(e))
+
+  expect_identical(strip_envs(x)@comment[[1L]], emptyenv())
+  expect_identical(x@comment[[1L]], e)
+})
+
+test_that("is_current_call() matches calls whose functions were compiled or that hold attributed vectors (#805)", {
+  old <- .current_test$src_call
+  withr::defer(.current_test$src_call <- old)
+
+  f <- function(x) x + 1
+  call <- as.call(list(
+    as.name("g"),
+    f,
+    structure(c(1, NA, NaN), env = new.env())
+  ))
+  .current_test$src_call <- strip_envs(call)
+  call[[2L]] <- compiler::cmpfun(f)
+  expect_identical(is_current_call(call), TRUE)
+
+  call[[3L]][[2L]] <- 2
   expect_identical(is_current_call(call), FALSE)
 })
 
