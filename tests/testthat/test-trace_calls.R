@@ -175,6 +175,7 @@ test_that("quoted braceless control flow stays as written (#800)", {
           paste0("  ", head, "(", pattern, ")"),
           "}"
         ))
+        parent.env(env) <- .BaseNamespaceEnv
         expect_identical(trace_calls(env$f)(), env$f())
       }
     }
@@ -225,6 +226,43 @@ test_that("a masked quote still evaluates and counts braceless code (#800)", {
   lines <- as.data.frame(cov)
   expect_equal(lines$value[lines$first_line == 4L], 1)
   expect_equal(lines$value[lines$first_line == 6L], 0)
+})
+
+test_that("instrumenting quote calls does not evaluate their bindings (#800)", {
+  for (source in c(
+    'f <- (function(quote) function() quote(x))(stop("forced"))',
+    paste0(
+      'makeActiveBinding("quote", function() stop("read"), environment()); ',
+      "f <- function() quote(x)"
+    )
+  )) {
+    expect_equal(as.data.frame(code_coverage(source, "1"))$value, 0)
+  }
+})
+
+test_that("local and formal quote bindings retain executable coverage (#800)", {
+  for (record in c(FALSE, TRUE)) {
+    withr::local_options(covr.record_tests = record)
+    for (source in c(
+      "f <- function(x, quote = identity) quote(if (x) 1 else 2)",
+      "f <- function(x) { quote <- identity; quote(if (x) 1 else 2) }"
+    )) {
+      expect_equal(zero_coverage(code_coverage(source, "f(TRUE)"))$line, 1)
+      cov <- branch_coverage(source, "f(TRUE)")
+      expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+    }
+  }
+})
+
+test_that("bquote unquotes below quote templates retain branches (#803)", {
+  cov <- branch_coverage(
+    paste0(
+      "f <- function(x) ",
+      "for (i in list(bquote(quote(.(if (x) 1 else 2))))) return(i)"
+    ),
+    "stopifnot(identical(f(TRUE), quote(quote(1))))"
+  )
+  expect_equal(tally_coverage(cov, "branch")$value, c(1, 0, 1, 0))
 })
 
 test_that("`!!!` evaluated as three negations is counted", {

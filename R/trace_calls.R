@@ -64,9 +64,10 @@ trace_calls <- function(
     # Keep braceless patterns captured by quote() as written (#800). Braces
     # still supply their own srcrefs, so quoted generated bodies are traced.
     if (
-      is.call(y) &&
+      is.null(quotation) &&
+        is.call(y) &&
         identical(base_call_name(y[[1L]]), "quote") &&
-        !is.null(quotation_name(y[[1L]]))
+        (!is.symbol(y[[1L]]) || !isTRUE(the$trace_quote_masked))
     ) {
       ref <- NULL
     }
@@ -257,6 +258,10 @@ trace_calls <- function(
     the$trace_env <- environment(x)
     on.exit(the$trace_env <- old_env, add = TRUE)
 
+    old_quote_masked <- the$trace_quote_masked
+    the$trace_quote_masked <- quote_is_masked(x)
+    on.exit(the$trace_quote_masked <- old_quote_masked, add = TRUE)
+
     if (
       !is.null(attr(x, "srcref")) &&
         (is.symbol(fun_body) || !identical(fun_body[[1]], as.name("{")))
@@ -300,6 +305,30 @@ trace_calls <- function(
     covr_inform("Unknown language class: {paste(class(x), collapse = '/')}")
     x
   }
+}
+
+# An unqualified quote() might evaluate its argument if the function binds
+# it, or its enclosing environments contain another binding. Don't read such
+# bindings: they can be active or unforced promises, which run user code.
+quote_is_masked <- function(fun) {
+  if (
+    mentions_binding(formals(fun), "quote") ||
+      mentions_binding(body(fun), "quote")
+  ) {
+    return(TRUE)
+  }
+  env <- environment(fun)
+  while (
+    !identical(env, emptyenv()) &&
+      !identical(env, baseenv()) &&
+      !identical(env, .BaseNamespaceEnv)
+  ) {
+    if (exists("quote", envir = env, inherits = FALSE)) {
+      return(TRUE)
+    }
+    env <- parent.env(env)
+  }
+  FALSE
 }
 
 .counters <- new.env(parent = emptyenv())
