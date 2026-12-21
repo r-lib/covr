@@ -113,30 +113,33 @@ dot_call <- function(env) {
 # is in its code but as the function of a call, e.g. in `.Call <- f`,
 # `assign(".Call", f)`, `with(list(.Call = f), ...)` or `function(.Call) ...`.
 binds_dot_call <- function(fun) {
-  mentions_dot_call(formals(fun)) || mentions_dot_call(body(fun))
+  mentions_binding(formals(fun), ".Call") ||
+    mentions_binding(body(fun), ".Call")
 }
 
-mentions_dot_call <- function(x) {
+# Whether `x` mentions `name` other than as the function of a call, so it
+# could bind that name when evaluated.
+mentions_binding <- function(x, name) {
   if (is.symbol(x)) {
-    return(identical(x, as.symbol(".Call")))
+    return(identical(x, as.symbol(name)))
   }
   if (is.character(x)) {
-    return(".Call" %in% x)
+    return(name %in% x)
   }
   if (!is.call(x) && !is.pairlist(x) && !is.expression(x)) {
     return(FALSE)
   }
-  if (".Call" %in% names(x)) {
+  if (name %in% names(x)) {
     return(TRUE)
   }
   idx <- seq_along(x)
-  # Calling `.Call()` doesn't bind it
+  # Calling the function doesn't bind it.
   head <- if (is.call(x)) x[[1L]]
-  if (is.symbol(head) || identical(head, base_call(".Call"))) {
+  if (is.symbol(head) || identical(head, base_call(name))) {
     idx <- idx[-1L]
   }
   for (i in idx) {
-    if (!is_missing_arg(x[[i]]) && mentions_dot_call(x[[i]])) {
+    if (!is_missing_arg(x[[i]]) && mentions_binding(x[[i]], name)) {
       return(TRUE)
     }
   }

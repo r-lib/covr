@@ -154,6 +154,251 @@ test_that("code spliced with `!!!` is unchanged by tracing (#809)", {
   expect_identical(as.list(code), list(as.name("{"), quote(a), quote(b)))
 })
 
+test_that("quoted braceless control flow stays as written (#800)", {
+  local_clean_traces()
+  patterns <- c(
+    "for (i in nsInfo$imports) NULL",
+    "for (i in nsInfo$importClasses) NULL",
+    "for (i in nsInfo$importMethods) NULL",
+    "if (x) a else b",
+    "while (x) NULL",
+    "switch(x, a = , b = 1, 2)",
+    "list(if (x) a else for (i in xs) NULL)",
+    "repeat break"
+  )
+  for (branches in c(FALSE, TRUE)) {
+    withr::local_options(covr.branch_coverage = branches)
+    for (head in c("quote", "base::quote", "base:::quote")) {
+      for (pattern in patterns) {
+        env <- local_branch_env(c(
+          "f <- function() {",
+          paste0("  ", head, "(", pattern, ")"),
+          "}"
+        ))
+        parent.env(env) <- .BaseNamespaceEnv
+        expect_identical(trace_calls(env$f)(), env$f())
+      }
+    }
+  }
+})
+
+test_that("quoted braced generated bodies retain coverage (#800)", {
+  source <- c(
+    "make <- function() {",
+    "  code <- quote({",
+    "    if (x)",
+    "      1L",
+    "    else",
+    "      2L",
+    "  })",
+    '  eval(call("function", pairlist(x = NULL), code))',
+    "}",
+    "f <- make()"
+  )
+  for (branches in c(FALSE, TRUE)) {
+    withr::local_options(covr.branch_coverage = branches)
+    cov <- code_coverage(
+      paste(source, collapse = "\n"),
+      "stopifnot(identical(f(TRUE), 1L))"
+    )
+    lines <- as.data.frame(cov)
+    expect_equal(lines$value[lines$first_line == 4L], 1)
+    expect_equal(lines$value[lines$first_line == 6L], 0)
+  }
+})
+
+test_that("a masked quote still evaluates and counts braceless code (#800)", {
+  cov <- code_coverage(
+    paste(
+      c(
+        "quote <- function(x) x",
+        "f <- function(x) {",
+        "  quote(if (x)",
+        "    1L",
+        "  else",
+        "    2L)",
+        "}"
+      ),
+      collapse = "\n"
+    ),
+    "stopifnot(identical(f(TRUE), 1L))"
+  )
+  lines <- as.data.frame(cov)
+  expect_equal(lines$value[lines$first_line == 4L], 1)
+  expect_equal(lines$value[lines$first_line == 6L], 0)
+})
+
+test_that("instrumenting quote calls does not evaluate their bindings (#800)", {
+  for (source in c(
+    'f <- (function(quote) function() quote(x))(stop("forced"))',
+    paste0(
+      'makeActiveBinding("quote", function() stop("read"), environment()); ',
+      "f <- function() quote(x)"
+    )
+  )) {
+    expect_equal(as.data.frame(code_coverage(source, "1"))$value, 0)
+  }
+})
+
+test_that("local and formal quote bindings retain executable coverage (#800)", {
+  for (record in c(FALSE, TRUE)) {
+    withr::local_options(covr.record_tests = record)
+    for (source in c(
+      "f <- function(x, quote = identity) quote(if (x) 1 else 2)",
+      "f <- function(x) { quote <- identity; quote(if (x) 1 else 2) }"
+    )) {
+      expect_equal(zero_coverage(code_coverage(source, "f(TRUE)"))$line, 1)
+      cov <- branch_coverage(source, "f(TRUE)")
+      expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+    }
+  }
+})
+
+test_that("loops, assign() and with() bindings mask quote (#800)", {
+  for (line in c(
+    "for (quote in list(function(e) e)) NULL",
+    "assign(value = function(e) e, x = 'quote')",
+    "with(list(quote = function(e) e), NULL)"
+  )) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      line,
+      "\n  quote(if (x)\n    1\n  else\n    2)\n}"
+    )
+    expect_contains(zero_coverage(code_coverage(source, "f(TRUE)"))$line, 6)
+  }
+})
+
+test_that("argument names and strings don't mask quote (#800)", {
+  local_clean_traces()
+  for (line in c(
+    "print(x, quote = FALSE)",
+    "if (identical(x, 'quote')) 1",
+    "if (FALSE) utils::write.csv(x, quote = FALSE)"
+  )) {
+    env <- local_branch_env(c(
+      "f <- function(x) {",
+      paste0("  ", line),
+      "  quote(for (i in nsInfo$imports) NULL)",
+      "}"
+    ))
+    parent.env(env) <- .BaseNamespaceEnv
+    utils::capture.output(res <- trace_calls(env$f)("a"))
+    utils::capture.output(expected <- env$f("a"))
+    expect_identical(res, expected)
+  }
+})
+
+test_that("quoted syntax in templates stays as written (#800)", {
+  local_clean_traces()
+  cases <- list(
+    c("f <- function(x) bquote(quote(if (.(x)) a else b))", "quote(c)"),
+    c("f <- function(x) rlang::expr(quote(for (i in !!x) NULL))", "quote(c)"),
+    c("f <- function(x) bquote(quote(if (a) b else c))", "1"),
+    c("f <- function(x) bquote(g(.(x), quote(for (i in y) NULL)))", "1"),
+    c("f <- function(x) rlang::inject(quote(for (i in y) NULL))", "1"),
+    c("f <- function(x) bquote(.(identity(quote(if (a) b else c))))", "1"),
+    c(
+      "f <- function(x) eval(bquote(function() quote(if (a) b else c)))()",
+      "1"
+    ),
+    c(
+      paste(
+        "f <- function(x) bquote(h(..(lapply(1, function(x)",
+        "quote(for (i in y) NULL)))), splice = TRUE)"
+      ),
+      "1"
+    ),
+    c(
+      "f <- function(x) { expr <- function(e) e; expr(quote(if (a) b else c)) }",
+      "1"
+    )
+  )
+  for (case in cases) {
+    env <- local_branch_env(case[[1]])
+    arg <- eval(str2lang(case[[2]]))
+    expect_identical(trace_calls(env$f)(arg), env$f(arg))
+  }
+})
+
+test_that("evaluated code in quote() in a template keeps coverage (#800)", {
+  for (template in c("bquote(quote(.(", "rlang::expr(quote(!!(")) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      template,
+      "if (x)\n    1\n  else\n    2)))\n}"
+    )
+    lines <- as.data.frame(code_coverage(source, "f(TRUE)"))
+    expect_equal(lines$value[lines$first_line == 3L], 1)
+    expect_equal(lines$value[lines$first_line == 5L], 0)
+    cov <- branch_coverage(source, "f(TRUE)")
+    expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+  }
+})
+
+test_that("operands in quoted conditionals in a template keep coverage (#800)", {
+  for (template in c(
+    "bquote(quote(if (.(",
+    "bquote(quote(for (i in .(",
+    "rlang::expr(quote(if (!!("
+  )) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      template,
+      "if (x)\n    1\n  else\n    2)) a))\n}"
+    )
+    lines <- as.data.frame(code_coverage(source, "f(TRUE)"))
+    expect_equal(lines$value[lines$first_line == 3L], 1)
+    expect_equal(lines$value[lines$first_line == 5L], 0)
+    cov <- branch_coverage(source, "f(TRUE)")
+    expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+  }
+})
+
+test_that("templates imported from rlang keep their operands' coverage (#800)", {
+  skip_on_cran()
+  local_install_defaults()
+  path <- write_test_package(
+    withr::local_tempdir(),
+    "TestImportedExpr",
+    list(
+      a.R = c(
+        "f <- function(x) {",
+        "  expr(quote(!!(if (x)",
+        "    1",
+        "  else",
+        "    2)))",
+        "}"
+      )
+    ),
+    imports = "rlang",
+    namespace = c("export(f)", "importFrom(rlang, expr)")
+  )
+  cov <- withr::with_options(
+    list(covr.branch_coverage = TRUE),
+    package_coverage(
+      path,
+      type = "none",
+      code = "stopifnot(identical(f(TRUE), quote(quote(1))))"
+    )
+  )
+  lines <- as.data.frame(cov)
+  expect_equal(lines$value[lines$first_line == 3L], 1)
+  expect_equal(lines$value[lines$first_line == 5L], 0)
+  expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+})
+
+test_that("bquote unquotes below quote templates retain branches (#803)", {
+  cov <- branch_coverage(
+    paste0(
+      "f <- function(x) ",
+      "for (i in list(bquote(quote(.(if (x) 1 else 2))))) return(i)"
+    ),
+    "stopifnot(identical(f(TRUE), quote(quote(1))))"
+  )
+  expect_equal(tally_coverage(cov, "branch")$value, c(1, 0, 1, 0))
+})
+
 test_that("`!!!` evaluated as three negations is counted", {
   cov <- code_coverage(
     "f <- function(x) {\n  !!!x\n}",
