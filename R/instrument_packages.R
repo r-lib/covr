@@ -541,7 +541,7 @@ instrument_library_packages <- function(
 }
 
 # The packages with traces in `traces`, in alphabetical order, whose keys start
-# with the name of their package (see `scope_prefix()`). Other scopes, such as
+# with the name of their package (see `key()`). Other scopes, such as
 # that of a Shiny app, aren't packages.
 traced_packages <- function(traces) {
   keys <- names(traces) %||% character()
@@ -566,7 +566,12 @@ scope_compiled <- function(x, pkg) {
     get_source_filename(trace$srcref, full.names = TRUE)
   })
   inside <- path_in_roots(files, pkg$path)
-  names(x)[inside] <- paste0(pkg$package, "/", names(x)[inside])
+  paths <- sub("^/", "", names(x)[inside])
+  names(x)[inside] <- paste0(
+    pkg$package,
+    "/",
+    to_relative_path(paths, pkg$path)
+  )
   x
 }
 

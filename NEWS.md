@@ -40,6 +40,19 @@
 * `package_coverage()` again works with packages that define their own versions
   of base functions such as `structure()`, which the hooks covr adds to the
   package's loader script called instead of the base ones (#807).
+* `file_coverage()` now keeps line and branch counts separate for files with
+  the same name in different directories. Coverage object names include the
+  source path rather than just the file name (#802).
+* `file_coverage()` and `with_coverage()` now keep line and branch counts
+  separate for files with the same name in different directories. Coverage
+  object names include the source path, so `c()` combines counts for paths
+  like `x.R` and `./x.R` that refer to the same file (#802).
+
+* Branch coverage now records decisions in `for` sequences, recognizes
+  qualified and unquoted `break` calls, and preserves errors and warnings
+  from `if`, `while` and `switch()`. `switch()` counts a list selector as
+  no match but doesn't count a selector that errors (#802).
+
 * Experimental branch coverage (`options(covr.branch_coverage = TRUE)`) now
   also records `"body"` and `"exit"` branches for `for` and `while` loops. See
   `?covr.branch_coverage`.
