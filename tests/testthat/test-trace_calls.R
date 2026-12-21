@@ -254,6 +254,41 @@ test_that("local and formal quote bindings retain executable coverage (#800)", {
   }
 })
 
+test_that("argument names and strings don't mask quote (#800)", {
+  local_clean_traces()
+  for (line in c(
+    "print(x, quote = FALSE)",
+    "if (identical(x, 'quote')) 1",
+    "if (FALSE) utils::write.csv(x, quote = FALSE)"
+  )) {
+    env <- local_branch_env(c(
+      "f <- function(x) {",
+      paste0("  ", line),
+      "  quote(for (i in nsInfo$imports) NULL)",
+      "}"
+    ))
+    parent.env(env) <- .BaseNamespaceEnv
+    utils::capture.output(res <- trace_calls(env$f)("a"))
+    utils::capture.output(expected <- env$f("a"))
+    expect_identical(res, expected)
+  }
+})
+
+test_that("evaluated code in quote() in a template keeps coverage (#800)", {
+  for (template in c("bquote(quote(.(", "rlang::expr(quote(!!(")) {
+    source <- paste0(
+      "f <- function(x) {\n  ",
+      template,
+      "if (x)\n    1\n  else\n    2)))\n}"
+    )
+    lines <- as.data.frame(code_coverage(source, "f(TRUE)"))
+    expect_equal(lines$value[lines$first_line == 3L], 1)
+    expect_equal(lines$value[lines$first_line == 5L], 0)
+    cov <- branch_coverage(source, "f(TRUE)")
+    expect_equal(tally_coverage(cov, "branch")$value, c(1, 0))
+  }
+})
+
 test_that("bquote unquotes below quote templates retain branches (#803)", {
   cov <- branch_coverage(
     paste0(

@@ -67,7 +67,8 @@ trace_calls <- function(
       is.null(quotation) &&
         is.call(y) &&
         identical(base_call_name(y[[1L]]), "quote") &&
-        (!is.symbol(y[[1L]]) || !isTRUE(the$trace_quote_masked))
+        (!is.symbol(y[[1L]]) || !isTRUE(the$trace_quote_masked)) &&
+        !isTRUE(the$trace_in_template)
     ) {
       ref <- NULL
     }
@@ -128,6 +129,13 @@ trace_calls <- function(
       }
     }
   } else if (is.call(x)) {
+    # Inside a quasiquotation template, a quote() can hold evaluated code, e.g.
+    # `bquote(quote(.(if (x) a else b)))`, so it keeps its imputed srcrefs.
+    if (is_template_call(x)) {
+      old_in_template <- the$trace_in_template
+      the$trace_in_template <- TRUE
+      on.exit(the$trace_in_template <- old_in_template, add = TRUE)
+    }
     # `impute_srcref()` only needs the srcref of conditionals, so `impute_ref()`
     # is not called for other calls.
     src_ref <- attr(x, "srcref")
@@ -312,8 +320,10 @@ trace_calls <- function(
 # bindings: they can be active or unforced promises, which run user code.
 quote_is_masked <- function(fun) {
   if (
-    mentions_binding(formals(fun), "quote") ||
-      mentions_binding(body(fun), "quote")
+    "quote" %in%
+      names(formals(fun)) ||
+      binds_name(formals(fun), "quote") ||
+      binds_name(body(fun), "quote")
   ) {
     return(TRUE)
   }
@@ -329,6 +339,54 @@ quote_is_masked <- function(fun) {
     env <- parent.env(env)
   }
   FALSE
+}
+
+# Whether `x` binds `name`: as the target of an assignment, the first argument
+# of `assign()`, `delayedAssign()` or `makeActiveBinding()`, or a formal of a
+# function it defines. Argument names and strings elsewhere don't bind it.
+binds_name <- function(x, name) {
+  if (!is.call(x) && !is.pairlist(x) && !is.expression(x)) {
+    return(FALSE)
+  }
+  if (is.call(x)) {
+    head <- base_call_name(x[[1L]])
+    target <- if (length(x) >= 2L && !is_missing_arg(x[[2L]])) x[[2L]]
+    is_target <- identical(target, as.symbol(name)) || identical(target, name)
+    if (
+      !is.null(head) &&
+        ((head %in%
+          c("<-", "=", "<<-", "assign", "delayedAssign", "makeActiveBinding") &&
+          is_target) ||
+          (head == "function" && name %in% names(x[[2L]])))
+    ) {
+      return(TRUE)
+    }
+  }
+  for (i in seq_along(x)) {
+    if (!is_missing_arg(x[[i]]) && binds_name(x[[i]], name)) {
+      return(TRUE)
+    }
+  }
+  FALSE
+}
+
+# Whether `x` is a quasiquotation template whose unquoted parts are evaluated:
+# `bquote()` or rlang's `expr()`, `exprs()`, `quo()`, `quos()` or `inject()`.
+is_template_call <- function(x) {
+  head <- x[[1L]]
+  rlang_funs <- c("expr", "exprs", "quo", "quos", "inject")
+  if (is.symbol(head)) {
+    return(as.character(head) %in% c("bquote", rlang_funs))
+  }
+  is.call(head) &&
+    length(head) == 3L &&
+    (identical(head[[1L]], as.symbol("::")) ||
+      identical(head[[1L]], as.symbol(":::"))) &&
+    is.symbol(head[[3L]]) &&
+    ((identical(head[[2L]], as.symbol("base")) &&
+      identical(head[[3L]], as.symbol("bquote"))) ||
+      (identical(head[[2L]], as.symbol("rlang")) &&
+        as.character(head[[3L]]) %in% rlang_funs))
 }
 
 .counters <- new.env(parent = emptyenv())
